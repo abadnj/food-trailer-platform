@@ -1,81 +1,123 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { Check } from "lucide-react"
 
+import { RENTAL_REQUIREMENT_SECTIONS } from "@/lib/content/rental-requirements"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/shared/page-header"
+import { PolicyNotice } from "@/components/shared/policy-notice"
+import { QuoteCTA } from "@/components/shared/quote-cta"
 
 export const metadata: Metadata = {
   title: "Rental Requirements",
   description:
-    "What you need to rent a food trailer: identification, insurance, deposit, towing requirements and operating rules.",
+    "What you need to rent a commercial food trailer: eligibility, licence, insurance, deposits, pickup, delivery, towing, utilities and returns.",
+  alternates: { canonical: "/rental-requirements" },
+  openGraph: {
+    title: "Rental Requirements",
+    description:
+      "Everything you need before pickup or delivery day, in one place.",
+    url: "/rental-requirements",
+  },
 }
 
 export default function RentalRequirementsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Rentals"
+        eyebrow="How it works"
         title="Rental requirements"
-        description="Everything you need before pickup or delivery day."
+        description="Everything you need in place before pickup or delivery day."
       />
-      <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="space-y-10">
-          <section>
-            <h2 className="text-xl font-semibold">1. Identification & agreement</h2>
-            <ul className="mt-3 list-disc space-y-2 pl-6 text-sm leading-relaxed text-muted-foreground">
-              <li>Valid government-issued photo ID for the renter of record.</li>
-              <li>Signed rental agreement before the trailer leaves the yard.</li>
-              <li>Renter must be 21 or older.</li>
-            </ul>
-          </section>
-          <section>
-            <h2 className="text-xl font-semibold">2. Insurance</h2>
-            <ul className="mt-3 list-disc space-y-2 pl-6 text-sm leading-relaxed text-muted-foreground">
-              <li>General liability coverage for your operation.</li>
-              <li>Hired & non-owned auto coverage if you tow the trailer yourself.</li>
-              <li>Certificate of insurance naming us as additional insured.</li>
-            </ul>
-            <Button variant="outline" size="sm" className="mt-4" asChild>
-              <Link href="/insurance-requirements">Full insurance details</Link>
-            </Button>
-          </section>
-          <section>
-            <h2 className="text-xl font-semibold">3. Security deposit</h2>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              Each trailer lists a refundable security deposit, held at booking
-              and returned after the post-rental inspection, less any damage,
-              missing-equipment or excessive-cleaning charges.
+
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
+        <div className="grid gap-10 lg:grid-cols-[220px_1fr]">
+          <nav
+            aria-label="Requirement sections"
+            className="lg:sticky lg:top-28 lg:self-start"
+          >
+            <p className="mb-3 text-sm font-semibold">On this page</p>
+            <ol className="grid gap-1">
+              {RENTAL_REQUIREMENT_SECTIONS.map((section) => (
+                <li key={section.id}>
+                  <a
+                    href={`#${section.id}`}
+                    className="block rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    {section.title}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+
+          <div className="min-w-0">
+            <p className="mb-8 leading-relaxed text-muted-foreground">
+              These are the requirements we work through with every renter. The
+              exact figures for your booking — deposit, fees, coverage limits —
+              are confirmed in your written quote and rental agreement, so you
+              have them documented before you commit.
             </p>
-          </section>
-          <section>
-            <h2 className="text-xl font-semibold">4. Towing (self-pickup)</h2>
-            <ul className="mt-3 list-disc space-y-2 pl-6 text-sm leading-relaxed text-muted-foreground">
-              <li>Tow vehicle rated for the trailer&apos;s loaded weight (GVWR is listed on each trailer page).</li>
-              <li>Correct hitch and ball size — bumper-pull or gooseneck as listed.</li>
-              <li>Working 7-pin light hookup and functioning brake controller where required.</li>
-              <li>We verify your setup at pickup; unsafe rigs will not leave the yard.</li>
-            </ul>
-          </section>
-          <section>
-            <h2 className="text-xl font-semibold">5. Operating rules</h2>
-            <ul className="mt-3 list-disc space-y-2 pl-6 text-sm leading-relaxed text-muted-foreground">
-              <li>You are responsible for health permits, sales permissions and event compliance.</li>
-              <li>No modification, drilling or affixing to the trailer.</li>
-              <li>Propane use per the walkthrough instructions; tanks off during transport.</li>
-              <li>Return with equipment cleaned and grease disposed of properly.</li>
-            </ul>
-          </section>
-        </div>
-        <div className="mt-12 rounded-lg border bg-muted/40 p-6">
-          <h2 className="font-semibold">Questions about qualifying?</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Tell us about your event or business and we&apos;ll walk you through it.
-          </p>
-          <Button className="mt-4" asChild>
-            <Link href="/contact">Contact us</Link>
-          </Button>
+
+            <div className="space-y-10">
+              {RENTAL_REQUIREMENT_SECTIONS.map((section, index) => (
+                <section
+                  key={section.id}
+                  id={section.id}
+                  className="scroll-mt-28 border-t pt-8 first:border-t-0 first:pt-0"
+                >
+                  <h2 className="text-xl font-semibold">
+                    <span className="text-muted-foreground">{index + 1}.</span>{" "}
+                    {section.title}
+                  </h2>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {section.summary}
+                  </p>
+                  <ul className="mt-4 space-y-2">
+                    {section.points.map((point) => (
+                      <li key={point} className="flex items-start gap-2 text-sm">
+                        <Check
+                          className="mt-0.5 size-4 shrink-0 text-orange-600"
+                          aria-hidden
+                        />
+                        <span className="leading-relaxed">{point}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {section.policy && (
+                    <PolicyNotice className="mt-4">{section.policy}</PolicyNotice>
+                  )}
+                </section>
+              ))}
+            </div>
+
+            <div className="mt-12 rounded-lg border bg-muted/40 p-6">
+              <h2 className="font-semibold">Questions about qualifying?</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Tell us about your event or business and we&apos;ll walk you
+                through exactly what applies to your booking.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <Button asChild>
+                  <Link href="/contact">Contact us</Link>
+                </Button>
+                <Button variant="outline" asChild>
+                  <Link href="/insurance-requirements">
+                    Insurance requirements
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
+
+      <QuoteCTA
+        title="Ready to book a trailer?"
+        description="Browse the fleet and check your dates, or send us your requirements and we'll recommend a unit."
+        secondaryLabel="Browse Trailers"
+        secondaryHref="/rentals"
+      />
     </>
   )
 }

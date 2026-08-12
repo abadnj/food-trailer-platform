@@ -10,7 +10,7 @@ function SpecRow({ label, value }: { label: string; value: React.ReactNode }) {
   )
 }
 
-export function TrailerSpecs({ trailer }: { trailer: Trailer }) {
+export function TrailerSpecifications({ trailer }: { trailer: Trailer }) {
   const ft = (value: number | null) => (value ? `${Number(value)} ft` : null)
   const lbs = (value: number | null) =>
     value ? `${Number(value).toLocaleString()} lbs` : null

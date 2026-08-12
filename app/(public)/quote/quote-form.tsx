@@ -61,6 +61,12 @@ export function QuoteForm({ trailers }: { trailers: TrailerOption[] }) {
   const preselectedTrailer = searchParams.get("trailer") ?? undefined
   const today = new Date().toISOString().slice(0, 10)
 
+  // Carried over from the availability checker and the sales financing CTA so
+  // the visitor doesn't retype what they already told us.
+  const prefilledStart = searchParams.get("start") ?? ""
+  const prefilledEnd = searchParams.get("end") ?? ""
+  const prefilledFinancing = searchParams.get("financing") === "1"
+
   const rentalTrailers = trailers.filter((t) => t.rental_enabled)
   const saleTrailers = trailers.filter((t) => t.sale_enabled)
 
@@ -143,6 +149,7 @@ export function QuoteForm({ trailers }: { trailers: TrailerOption[] }) {
                   name="requested_start_date"
                   type="date"
                   min={today}
+                  defaultValue={prefilledStart}
                   required
                 />
               </div>
@@ -152,7 +159,8 @@ export function QuoteForm({ trailers }: { trailers: TrailerOption[] }) {
                   id="requested_end_date"
                   name="requested_end_date"
                   type="date"
-                  min={today}
+                  min={prefilledStart || today}
+                  defaultValue={prefilledEnd}
                   required
                 />
               </div>
@@ -191,7 +199,11 @@ export function QuoteForm({ trailers }: { trailers: TrailerOption[] }) {
               </Select>
             </div>
             <div className="flex items-center gap-3">
-              <Checkbox id="financing_interest" name="financing_interest" />
+              <Checkbox
+                id="financing_interest"
+                name="financing_interest"
+                defaultChecked={prefilledFinancing}
+              />
               <Label htmlFor="financing_interest" className="font-normal">
                 I&apos;m interested in financing options
               </Label>

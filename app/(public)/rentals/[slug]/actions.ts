@@ -18,8 +18,12 @@ const checkSchema = z
 
 export interface AvailabilityCheckState {
   error?: string
+  /** Echoed back so the form can keep the dates the visitor entered. */
+  submitted?: { startDate: string; endDate: string }
   result?: {
     available: boolean
+    startDate: string
+    endDate: string
     rentalDays: number
     baseDescription: string
     subtotal: number
@@ -29,6 +33,14 @@ export interface AvailabilityCheckState {
   }
 }
 
+/**
+ * Availability + price estimate for a public visitor.
+ *
+ * Availability comes from the database function and pricing from the pricing
+ * engine, so neither can be spoofed by the client. Failure reasons are kept
+ * generic on purpose: a visitor should never learn *why* a trailer is blocked,
+ * only that it isn't free.
+ */
 export async function checkAvailability(
   _prev: AvailabilityCheckState,
   formData: FormData
@@ -44,6 +56,14 @@ export async function checkAvailability(
   }
 
   const { trailer_id, start_date, end_date } = parsed.data
+  const submitted = { startDate: start_date, endDate: end_date }
+
+  // Reject past dates here as well as in the browser — the date input's `min`
+  // is only a UX hint.
+  const today = new Date().toISOString().slice(0, 10)
+  if (start_date < today) {
+    return { submitted, error: "Choose a start date from today onward." }
+  }
 
   try {
     const priced = await estimateRental({
@@ -53,11 +73,12 @@ export async function checkAvailability(
     })
 
     if (!priced.ok) {
-      return { error: priced.reason }
+      return { submitted, error: priced.reason }
     }
 
     if (priced.estimate.rentalDays < priced.minimumRentalDays) {
       return {
+        submitted,
         error: `This trailer has a ${priced.minimumRentalDays}-day minimum rental.`,
       }
     }
@@ -69,8 +90,11 @@ export async function checkAvailability(
     )
 
     return {
+      submitted,
       result: {
         available,
+        startDate: start_date,
+        endDate: end_date,
         rentalDays: priced.estimate.rentalDays,
         baseDescription: priced.estimate.baseDescription,
         subtotal: priced.estimate.subtotal,
@@ -82,6 +106,7 @@ export async function checkAvailability(
   } catch (err) {
     console.error("Availability check failed:", err)
     return {
+      submitted,
       error: "We couldn't check availability right now. Please try again.",
     }
   }

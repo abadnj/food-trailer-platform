@@ -22,7 +22,7 @@ import { AvailabilityManager } from "@/components/trailers/availability-manager"
 import { EquipmentManager } from "@/components/trailers/equipment-manager"
 import { FeatureManager } from "@/components/trailers/feature-manager"
 import { PhotoManager } from "@/components/trailers/photo-manager"
-import { TrailerSpecs } from "@/components/trailers/trailer-specs"
+import { TrailerSpecifications } from "@/components/trailers/trailer-specifications"
 
 import {
   addAvailabilityBlock,
@@ -201,7 +201,7 @@ export default async function TrailerDetailPage({
                 <CardTitle className="text-base">Specifications</CardTitle>
               </CardHeader>
               <CardContent>
-                <TrailerSpecs trailer={trailer} />
+                <TrailerSpecifications trailer={trailer} />
               </CardContent>
             </Card>
           </div>

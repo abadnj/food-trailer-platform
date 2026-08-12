@@ -5,6 +5,7 @@ import { Mail, MapPin, Phone } from "lucide-react"
 import { createClient } from "@/lib/supabase/server"
 import { getCompanyInfo } from "@/lib/db/settings"
 import { PageHeader } from "@/components/shared/page-header"
+import { PolicyNotice } from "@/components/shared/policy-notice"
 
 import { ContactForm } from "./contact-form"
 
@@ -12,6 +13,13 @@ export const metadata: Metadata = {
   title: "Contact Us",
   description:
     "Questions about rentals, sales or custom builds? Call, email or send us a message — we respond within one business day.",
+  alternates: { canonical: "/contact" },
+  openGraph: {
+    title: "Contact Us",
+    description:
+      "Call, email or send us a message — we respond within one business day.",
+    url: "/contact",
+  },
 }
 
 export default async function ContactPage() {
@@ -20,13 +28,13 @@ export default async function ContactPage() {
     createClient(),
   ])
 
-  const { data: location } = await supabase
+  const { data: locations } = await supabase
     .from("locations")
-    .select("name, address_line_1, address_line_2, city, state, postal_code")
+    .select("id, name, address_line_1, address_line_2, city, state, postal_code, phone, email")
     .eq("is_active", true)
     .order("created_at")
-    .limit(1)
-    .maybeSingle()
+
+  const location = locations?.[0] ?? null
 
   return (
     <>
@@ -81,15 +89,50 @@ export default async function ContactPage() {
             </ul>
           </div>
           <div className="rounded-lg border p-6 text-sm text-muted-foreground">
-            <h2 className="font-semibold text-foreground">Yard hours</h2>
-            <p className="mt-2">
-              Monday–Friday: 8am–5pm
-              <br />
-              Saturday: 9am–1pm (pickups by appointment)
-              <br />
-              Sunday: closed
-            </p>
+            <h2 className="font-semibold text-foreground">Business hours</h2>
+            <dl className="mt-3 space-y-1">
+              {[
+                { day: "Monday – Friday", hours: "8:00am – 5:00pm" },
+                { day: "Saturday", hours: "By appointment" },
+                { day: "Sunday", hours: "Closed" },
+              ].map((row) => (
+                <div key={row.day} className="flex justify-between gap-4">
+                  <dt>{row.day}</dt>
+                  <dd className="font-medium text-foreground">{row.hours}</dd>
+                </div>
+              ))}
+            </dl>
+            <PolicyNotice className="mt-4">
+              Placeholder hours. Replace with the company&apos;s actual yard and
+              office hours, including any seasonal variation.
+            </PolicyNotice>
           </div>
+
+          {locations && locations.length > 1 && (
+            <div className="rounded-lg border p-6">
+              <h2 className="font-semibold">Other locations</h2>
+              <ul className="mt-3 space-y-4 text-sm">
+                {locations.slice(1).map((extra) => (
+                  <li key={extra.id}>
+                    <p className="font-medium">{extra.name}</p>
+                    <address className="mt-0.5 not-italic text-muted-foreground">
+                      {[extra.city, extra.state, extra.postal_code]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </address>
+                    {extra.phone && (
+                      <a
+                        href={`tel:${extra.phone.replace(/[^0-9+]/g, "")}`}
+                        className="text-orange-700 hover:underline"
+                      >
+                        {extra.phone}
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </aside>
       </div>
     </>

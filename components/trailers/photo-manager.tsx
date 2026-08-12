@@ -178,7 +178,7 @@ export function PhotoManager({
                 <TrailerImage
                   src={trailerImageUrl(photo.storage_path)}
                   alt={photo.alt_text ?? "Trailer photo"}
-                  className="size-full object-cover"
+                  sizes="(min-width: 1280px) 22vw, (min-width: 640px) 45vw, 92vw"
                 />
                 {photo.is_primary && (
                   <Badge className="absolute left-2 top-2">Primary</Badge>

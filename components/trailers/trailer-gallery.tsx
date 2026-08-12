@@ -31,11 +31,12 @@ export function TrailerGallery({
 
   return (
     <div className="space-y-3">
-      <div className="aspect-[4/3] overflow-hidden rounded-lg bg-muted">
+      <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-muted">
         <TrailerImage
           src={trailerImageUrl(active?.storage_path)}
           alt={active?.alt_text ?? `${trailerName} photo`}
-          className="size-full object-cover"
+          sizes="(min-width: 1024px) 60vw, 92vw"
+          priority
         />
       </div>
       {active?.caption && (
@@ -51,7 +52,7 @@ export function TrailerGallery({
                 aria-label={`View photo ${index + 1} of ${ordered.length}`}
                 aria-current={index === activeIndex}
                 className={cn(
-                  "aspect-square w-full overflow-hidden rounded-md border-2 transition",
+                  "relative aspect-square w-full overflow-hidden rounded-md border-2 transition",
                   index === activeIndex
                     ? "border-orange-600"
                     : "border-transparent hover:border-muted-foreground/40"
@@ -60,7 +61,7 @@ export function TrailerGallery({
                 <TrailerImage
                   src={trailerImageUrl(photo.storage_path)}
                   alt={photo.alt_text ?? `${trailerName} thumbnail ${index + 1}`}
-                  className="size-full object-cover"
+                  sizes="120px"
                 />
               </button>
             </li>

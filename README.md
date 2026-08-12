@@ -66,7 +66,8 @@ Stop it with `npx supabase stop`.
 
 ## Reset the database
 
-Rebuilds the schema from migrations and reloads seed data:
+Rebuilds the schema from migrations, reloads seed data, and backs the seeded
+trailer photo paths with placeholder images in Storage:
 
 ```bash
 npm run db:reset
@@ -74,6 +75,13 @@ npm run db:reset
 
 The entire Phase 1 database is reproducible from this command — nothing
 important exists only in the Supabase dashboard.
+
+`seed.sql` creates `trailer_photos` rows pointing at paths under `seed/`, but
+SQL cannot write to Storage, so those objects would otherwise 404 and the
+catalog would render placeholders. `npm run seed:images` (run automatically by
+`db:reset`) uploads a neutral placeholder JPEG to each of those paths. It
+creates no database records and refuses to run against a non-local Supabase
+instance.
 
 ## Run the application
 

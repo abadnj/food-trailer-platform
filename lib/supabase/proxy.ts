@@ -7,7 +7,7 @@ import type { Database } from "@/types/database"
  * Refreshes the auth session on every request and protects /admin and
  * /portal routes. Permission-level checks (admin.access, per-entity
  * permissions) are additionally enforced in server components and actions —
- * middleware is the first gate, not the only one.
+ * the proxy is the first gate, not the only one.
  */
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })

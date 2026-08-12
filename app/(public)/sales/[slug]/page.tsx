@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { Check, Phone } from "lucide-react"
+import { Landmark, MapPin, Phone } from "lucide-react"
 
 import { createClient } from "@/lib/supabase/server"
 import { getCompanyInfo } from "@/lib/db/settings"
@@ -17,13 +17,18 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
+import { SectionHeading } from "@/components/shared/section-heading"
+import { FeatureList } from "@/components/trailers/feature-list"
 import { TrailerCard } from "@/components/trailers/trailer-card"
 import { TrailerGallery } from "@/components/trailers/trailer-gallery"
-import { TrailerSpecs } from "@/components/trailers/trailer-specs"
-import type { TrailerWithRelations } from "@/types/domain"
+import { TrailerSpecifications } from "@/components/trailers/trailer-specifications"
+import type { PublicTrailerCard } from "@/lib/db/catalog"
 
 const TRAILER_SELECT =
-  "*, trailer_categories(id, name, slug), trailer_photos(*), trailer_equipment(*), trailer_feature_assignments(value, notes, trailer_features(id, name, slug, category))"
+  "*, trailer_categories(id, name, slug), locations!trailers_location_id_fkey(name, city, state), trailer_photos(*), trailer_equipment(*), trailer_feature_assignments(value, notes, trailer_features(id, name, slug, category))"
+
+const CARD_SELECT =
+  "*, trailer_categories(id, name, slug), trailer_photos(*), trailer_feature_assignments(value, trailer_features(id, name))"
 
 async function getSaleTrailer(slug: string) {
   const supabase = await createClient()
@@ -48,28 +53,39 @@ export async function generateMetadata({
 
   if (!trailer) return { title: "Trailer not found" }
 
+  const identity = [trailer.model_year, trailer.manufacturer, trailer.model]
+    .filter(Boolean)
+    .join(" ")
   const description =
     trailer.short_description ??
-    `${trailer.name} for sale — a turnkey food trailer, inspected and ready to operate.`
+    `${identity || trailer.name} for sale — a turnkey commercial food trailer, inspected and ready to operate.`
 
-  const primaryPhoto = trailer.trailer_photos?.find((p) => p.is_primary)
+  const primaryPhoto =
+    trailer.trailer_photos?.find((photo) => photo.is_primary) ??
+    trailer.trailer_photos?.[0]
 
   return {
     title: `${trailer.name} — For Sale`,
     description,
     alternates: { canonical: `/sales/${trailer.slug}` },
     openGraph: {
+      type: "website",
       title: `${trailer.name} — For Sale`,
       description,
       url: `/sales/${trailer.slug}`,
       images: primaryPhoto
-        ? [{ url: trailerImageUrl(primaryPhoto.storage_path) }]
+        ? [
+            {
+              url: trailerImageUrl(primaryPhoto.storage_path),
+              alt: primaryPhoto.alt_text ?? trailer.name,
+            },
+          ]
         : undefined,
     },
   }
 }
 
-export default async function SaleTrailerDetailPage({
+export default async function SaleTrailerPage({
   params,
 }: {
   params: Promise<{ slug: string }>
@@ -83,19 +99,35 @@ export default async function SaleTrailerDetailPage({
   if (!trailer) notFound()
 
   const supabase = await createClient()
-  const { data: related } = await supabase
+  const { data: relatedRows } = await supabase
     .from("trailers")
-    .select("*, trailer_categories(id, name, slug), trailer_photos(*)")
+    .select(CARD_SELECT)
     .eq("website_visible", true)
     .eq("sale_enabled", true)
     .is("deleted_at", null)
     .neq("id", trailer.id)
     .limit(3)
 
+  const related = (relatedRows ?? []) as unknown as PublicTrailerCard[]
+
   const features = (trailer.trailer_feature_assignments ?? [])
-    .map((a) => ({ ...a.trailer_features, value: a.value }))
-    .filter((f) => f.id)
-  const equipment = (trailer.trailer_equipment ?? []).filter((e) => e.is_active)
+    .map((assignment) => ({
+      id: assignment.trailer_features?.id ?? "",
+      name: assignment.trailer_features?.name ?? "",
+      value: assignment.value,
+    }))
+    .filter((feature) => feature.id && feature.name)
+
+  const equipment = (trailer.trailer_equipment ?? []).filter(
+    (item) => item.is_active
+  )
+
+  const identity = [trailer.model_year, trailer.manufacturer, trailer.model]
+    .filter(Boolean)
+    .join(" · ")
+  const locationLabel = [trailer.locations?.city, trailer.locations?.state]
+    .filter(Boolean)
+    .join(", ")
 
   return (
     <>
@@ -116,13 +148,15 @@ export default async function SaleTrailerDetailPage({
             </Link>
           </li>
           <li aria-hidden>/</li>
-          <li className="text-foreground">{trailer.name}</li>
+          <li aria-current="page" className="text-foreground">
+            {trailer.name}
+          </li>
         </ol>
       </nav>
 
       <article className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <div className="grid gap-10 lg:grid-cols-[1fr_380px]">
-          <div className="space-y-10">
+          <div className="min-w-0 space-y-10">
             <TrailerGallery
               photos={trailer.trailer_photos ?? []}
               trailerName={trailer.name}
@@ -140,9 +174,20 @@ export default async function SaleTrailerDetailPage({
               <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
                 {trailer.name}
               </h1>
+              {identity && (
+                <p className="mt-2 text-sm font-medium text-muted-foreground">
+                  {identity}
+                </p>
+              )}
               {trailer.short_description && (
                 <p className="mt-3 text-lg text-muted-foreground">
                   {trailer.short_description}
+                </p>
+              )}
+              {locationLabel && (
+                <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <MapPin className="size-4" aria-hidden />
+                  Located in {locationLabel}
                 </p>
               )}
             </header>
@@ -159,19 +204,7 @@ export default async function SaleTrailerDetailPage({
             {features.length > 0 && (
               <section>
                 <h2 className="text-xl font-semibold">Features</h2>
-                <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-                  {features.map((feature) => (
-                    <li key={feature.id} className="flex items-start gap-2 text-sm">
-                      <Check className="mt-0.5 size-4 shrink-0 text-orange-600" aria-hidden />
-                      <span>
-                        {feature.name}
-                        {feature.value && (
-                          <span className="text-muted-foreground"> — {feature.value}</span>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <FeatureList features={features} className="mt-4" />
               </section>
             )}
 
@@ -180,19 +213,32 @@ export default async function SaleTrailerDetailPage({
                 <h2 className="text-xl font-semibold">Equipment included</h2>
                 <div className="mt-4 overflow-x-auto rounded-lg border">
                   <table className="w-full text-sm">
+                    <caption className="sr-only">
+                      Equipment included with {trailer.name}
+                    </caption>
                     <thead className="bg-muted/60 text-left">
                       <tr>
-                        <th className="p-3 font-medium">Item</th>
-                        <th className="p-3 font-medium">Make / model</th>
-                        <th className="p-3 font-medium">Qty</th>
+                        <th scope="col" className="p-3 font-medium">
+                          Item
+                        </th>
+                        <th scope="col" className="p-3 font-medium">
+                          Make / model
+                        </th>
+                        <th scope="col" className="p-3 font-medium">
+                          Qty
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
                       {equipment.map((item) => (
                         <tr key={item.id}>
-                          <td className="p-3 font-medium">{item.name}</td>
+                          <th scope="row" className="p-3 text-left font-medium">
+                            {item.name}
+                          </th>
                           <td className="p-3 text-muted-foreground">
-                            {[item.manufacturer, item.model].filter(Boolean).join(" ") || "—"}
+                            {[item.manufacturer, item.model]
+                              .filter(Boolean)
+                              .join(" ") || "—"}
                           </td>
                           <td className="p-3">{item.quantity}</td>
                         </tr>
@@ -206,16 +252,18 @@ export default async function SaleTrailerDetailPage({
             <section>
               <h2 className="text-xl font-semibold">Specifications</h2>
               <div className="mt-4">
-                <TrailerSpecs trailer={trailer} />
+                <TrailerSpecifications trailer={trailer} />
               </div>
             </section>
           </div>
 
-          <aside className="lg:sticky lg:top-24 lg:self-start">
+          <aside className="lg:sticky lg:top-28 lg:self-start">
             <Card>
               <CardHeader>
                 <CardTitle className="text-3xl">
-                  {formatCurrency(trailer.sale_price)}
+                  {trailer.sale_price != null
+                    ? formatCurrency(trailer.sale_price)
+                    : "Price on request"}
                 </CardTitle>
                 <CardDescription>
                   Unit {trailer.unit_number}
@@ -224,8 +272,8 @@ export default async function SaleTrailerDetailPage({
               </CardHeader>
               <CardContent className="space-y-5">
                 <p className="text-sm text-muted-foreground">
-                  Price does not include tax, title or transport. Financing
-                  referrals available — mention it in your quote request.
+                  Price excludes tax, title and transport. Your written quote
+                  confirms exactly what&apos;s included.
                 </p>
 
                 <Separator />
@@ -233,35 +281,57 @@ export default async function SaleTrailerDetailPage({
                 <div className="grid gap-2">
                   <Button size="lg" asChild>
                     <Link href={`/quote?type=sale&trailer=${trailer.id}`}>
-                      Request purchase quote
+                      Request Purchase Quote
                     </Link>
                   </Button>
                   {company.phone && (
                     <Button variant="outline" asChild>
                       <a href={`tel:${company.phone.replace(/[^0-9+]/g, "")}`}>
                         <Phone className="mr-1 size-4" aria-hidden />
-                        Call {company.phone}
+                        Call About This Trailer
                       </a>
                     </Button>
                   )}
-                  <Button variant="ghost" asChild>
-                    <Link href={`/contact?trailer=${trailer.slug}`}>
-                      Ask a question
+                </div>
+
+                <Separator />
+
+                {/* Financing placeholder — no financing integration in Phase 1. */}
+                <div className="rounded-lg border border-dashed bg-muted/40 p-4">
+                  <p className="flex items-center gap-2 text-sm font-medium">
+                    <Landmark className="size-4 text-orange-600" aria-hidden />
+                    Interested in financing?
+                  </p>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    We work with equipment financing partners and can point you
+                    in the right direction. Flag financing interest on your quote
+                    request and we&apos;ll follow up with options.
+                  </p>
+                  <Button variant="outline" size="sm" className="mt-3" asChild>
+                    <Link
+                      href={`/quote?type=sale&trailer=${trailer.id}&financing=1`}
+                    >
+                      Ask About Financing
                     </Link>
                   </Button>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    We don&apos;t provide financing directly and applications
+                    aren&apos;t handled on this site.
+                  </p>
                 </div>
               </CardContent>
             </Card>
           </aside>
         </div>
 
-        {related && related.length > 0 && (
+        {related.length > 0 && (
           <section className="mt-16">
-            <h2 className="text-2xl font-bold tracking-tight">
-              Other trailers for sale
-            </h2>
+            <SectionHeading
+              title="Other trailers for sale"
+              description="More turnkey units currently in inventory."
+            />
             <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {(related as TrailerWithRelations[]).map((item) => (
+              {related.map((item) => (
                 <TrailerCard key={item.id} trailer={item} mode="sale" />
               ))}
             </div>

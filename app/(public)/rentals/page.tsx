@@ -1,10 +1,11 @@
 import { Suspense } from "react"
 import type { Metadata } from "next"
 import Link from "next/link"
-import { SlidersHorizontal } from "lucide-react"
+import { AlertTriangle, SlidersHorizontal } from "lucide-react"
 
 import {
   getActiveCategories,
+  getActiveLocations,
   parseCatalogFilters,
   queryPublicTrailers,
 } from "@/lib/db/catalog"
@@ -24,6 +25,7 @@ import {
 import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
 import { PaginationNav } from "@/components/shared/pagination-nav"
+import { QuoteCTA } from "@/components/shared/quote-cta"
 import { TrailerCard } from "@/components/trailers/trailer-card"
 import { TrailerGridSkeleton } from "@/components/trailers/trailer-grid-skeleton"
 import { TrailerFilters, TrailerSort } from "@/components/trailers/trailer-filters"
@@ -31,7 +33,7 @@ import { TrailerFilters, TrailerSort } from "@/components/trailers/trailer-filte
 export const metadata: Metadata = {
   title: "Food Trailer Rentals",
   description:
-    "Browse our fleet of fully equipped food trailer rentals — daily, weekly and monthly rates with delivery available.",
+    "Browse our fleet of fully equipped commercial food trailer rentals. Daily, weekly and monthly rates with delivery available.",
   alternates: { canonical: "/rentals" },
   openGraph: {
     title: "Food Trailer Rentals",
@@ -55,11 +57,18 @@ export default async function RentalsPage({
       <PageHeader
         eyebrow="Rentals"
         title="Food trailer rentals"
-        description="Inspection-ready mobile kitchens. Pick your dates, pick your rig."
+        description="Inspection-ready commercial kitchens. Pick your dates, pick your rig."
       />
       <Suspense fallback={<CatalogLoading />}>
         <RentalsCatalog params={params} />
       </Suspense>
+      <QuoteCTA
+        title="Not sure which trailer fits?"
+        description="Tell us your menu and volume and we'll recommend the right unit for the job."
+        primaryLabel="Request a Quote"
+        secondaryLabel="Rental Requirements"
+        secondaryHref="/rental-requirements"
+      />
     </>
   )
 }
@@ -76,27 +85,36 @@ async function RentalsCatalog({ params }: { params: SearchParams }) {
   const filters = parseCatalogFilters(params)
   const page = parsePageParams(params, DEFAULT_PAGE_SIZE)
 
-  const [{ trailers, count }, categories] = await Promise.all([
+  const [{ trailers, count, error }, categories, locations] = await Promise.all([
     queryPublicTrailers("rental", filters, page),
     getActiveCategories(),
+    getActiveLocations(),
   ])
 
-  const pageCount = totalPages(count, page.pageSize)
+  const filterPanel = (
+    <Suspense>
+      <TrailerFilters
+        categories={categories}
+        locations={locations}
+        mode="rental"
+      />
+    </Suspense>
+  )
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="grid gap-10 lg:grid-cols-[260px_1fr]">
         <aside className="hidden lg:block">
           <h2 className="mb-4 font-semibold">Filters</h2>
-          <Suspense>
-            <TrailerFilters categories={categories} mode="rental" />
-          </Suspense>
+          {filterPanel}
         </aside>
 
         <div>
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground" aria-live="polite">
-              {count} {count === 1 ? "trailer" : "trailers"} available
+              {error
+                ? "Results unavailable"
+                : `${count} ${count === 1 ? "trailer" : "trailers"} available`}
             </p>
             <div className="flex items-center gap-2">
               <Sheet>
@@ -110,29 +128,41 @@ async function RentalsCatalog({ params }: { params: SearchParams }) {
                   <SheetHeader>
                     <SheetTitle>Filters</SheetTitle>
                   </SheetHeader>
-                  <div className="px-4 pb-8">
-                    <Suspense>
-                      <TrailerFilters categories={categories} mode="rental" />
-                    </Suspense>
-                  </div>
+                  <div className="px-4 pb-8">{filterPanel}</div>
                 </SheetContent>
               </Sheet>
               <Suspense>
-                <TrailerSort />
+                <TrailerSort mode="rental" />
               </Suspense>
             </div>
           </div>
 
-          {trailers.length > 0 ? (
+          {error ? (
+            <EmptyState
+              icon={AlertTriangle}
+              title="We couldn't load the fleet just now."
+              description="This is on our end. Refresh the page in a moment, or call us and we'll check availability for you."
+              action={
+                <Button variant="outline" asChild>
+                  <Link href="/contact">Contact us</Link>
+                </Button>
+              }
+            />
+          ) : trailers.length > 0 ? (
             <>
               <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-                {trailers.map((trailer) => (
-                  <TrailerCard key={trailer.id} trailer={trailer} mode="rental" />
+                {trailers.map((trailer, index) => (
+                  <TrailerCard
+                    key={trailer.id}
+                    trailer={trailer}
+                    mode="rental"
+                    priority={index < 3}
+                  />
                 ))}
               </div>
               <PaginationNav
                 page={page.page}
-                pageCount={pageCount}
+                pageCount={totalPages(count, page.pageSize)}
                 searchParams={params}
                 basePath="/rentals"
               />
@@ -140,7 +170,7 @@ async function RentalsCatalog({ params }: { params: SearchParams }) {
           ) : (
             <EmptyState
               title="No trailers match these filters."
-              description="Try widening your dates, price range or category — or tell us what you need and we'll find something."
+              description="Try widening your dates, price range or category — or tell us what you need and we'll find something that works."
               action={
                 <div className="flex flex-wrap justify-center gap-3">
                   <Button variant="outline" asChild>

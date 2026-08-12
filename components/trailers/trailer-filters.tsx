@@ -17,20 +17,38 @@ import {
 
 const ANY = "__any"
 
-export interface FilterCategory {
+const FILTER_KEYS = [
+  "category",
+  "location",
+  "manufacturer",
+  "min_price",
+  "max_price",
+  "min_length",
+  "start",
+  "end",
+  "featured",
+  "sort",
+] as const
+
+export interface FilterOption {
   id: string
   name: string
 }
 
 /**
- * Filter controls for the public catalog. Writes to the URL so filtering,
- * sorting and pagination all happen server-side and stay shareable.
+ * Filter controls for the public catalog. Every control writes to the URL, so
+ * filtering, sorting and pagination all execute server-side and the resulting
+ * page stays shareable and bookmarkable.
  */
 export function TrailerFilters({
   categories,
+  locations,
+  manufacturers,
   mode,
 }: {
-  categories: FilterCategory[]
+  categories: FilterOption[]
+  locations?: FilterOption[]
+  manufacturers?: string[]
   mode: "rental" | "sale"
 }) {
   const router = useRouter()
@@ -45,21 +63,14 @@ export function TrailerFilters({
         else params.set(key, value)
       }
       params.delete("page")
-      router.push(`${pathname}?${params.toString()}`)
+      const query = params.toString()
+      router.push(query ? `${pathname}?${query}` : pathname)
     },
     [pathname, router, searchParams]
   )
 
-  const hasFilters = [
-    "category",
-    "min_price",
-    "max_price",
-    "min_length",
-    "start",
-    "end",
-    "featured",
-    "sort",
-  ].some((key) => searchParams.get(key))
+  const hasFilters = FILTER_KEYS.some((key) => searchParams.get(key))
+  const today = new Date().toISOString().slice(0, 10)
 
   return (
     <div className="space-y-6">
@@ -83,35 +94,87 @@ export function TrailerFilters({
         </Select>
       </div>
 
+      {locations && locations.length > 1 && (
+        <div className="grid gap-2">
+          <Label htmlFor="filter-location">Pickup location</Label>
+          <Select
+            value={searchParams.get("location") ?? ANY}
+            onValueChange={(value) => setParams({ location: value })}
+          >
+            <SelectTrigger id="filter-location" className="w-full">
+              <SelectValue placeholder="All locations" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY}>All locations</SelectItem>
+              {locations.map((location) => (
+                <SelectItem key={location.id} value={location.id}>
+                  {location.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {mode === "sale" && manufacturers && manufacturers.length > 0 && (
+        <div className="grid gap-2">
+          <Label htmlFor="filter-manufacturer">Manufacturer</Label>
+          <Select
+            value={searchParams.get("manufacturer") ?? ANY}
+            onValueChange={(value) => setParams({ manufacturer: value })}
+          >
+            <SelectTrigger id="filter-manufacturer" className="w-full">
+              <SelectValue placeholder="All manufacturers" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY}>All manufacturers</SelectItem>
+              {manufacturers.map((manufacturer) => (
+                <SelectItem key={manufacturer} value={manufacturer}>
+                  {manufacturer}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
       {mode === "rental" && (
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">Rental dates</legend>
           <div className="grid grid-cols-2 gap-2">
             <div className="grid gap-1.5">
-              <Label htmlFor="filter-start" className="text-xs font-normal text-muted-foreground">
+              <Label
+                htmlFor="filter-start"
+                className="text-xs font-normal text-muted-foreground"
+              >
                 Start
               </Label>
               <Input
                 id="filter-start"
                 type="date"
+                min={today}
                 defaultValue={searchParams.get("start") ?? ""}
-                onChange={(e) => setParams({ start: e.target.value })}
+                onChange={(event) => setParams({ start: event.target.value })}
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="filter-end" className="text-xs font-normal text-muted-foreground">
+              <Label
+                htmlFor="filter-end"
+                className="text-xs font-normal text-muted-foreground"
+              >
                 End
               </Label>
               <Input
                 id="filter-end"
                 type="date"
+                min={searchParams.get("start") ?? today}
                 defaultValue={searchParams.get("end") ?? ""}
-                onChange={(e) => setParams({ end: e.target.value })}
+                onChange={(event) => setParams({ end: event.target.value })}
               />
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Shows only trailers available for the whole range.
+            Set both dates to show only trailers free for the whole range.
           </p>
         </fieldset>
       )}
@@ -122,7 +185,10 @@ export function TrailerFilters({
         </legend>
         <div className="grid grid-cols-2 gap-2">
           <div className="grid gap-1.5">
-            <Label htmlFor="filter-min-price" className="text-xs font-normal text-muted-foreground">
+            <Label
+              htmlFor="filter-min-price"
+              className="text-xs font-normal text-muted-foreground"
+            >
               Min
             </Label>
             <Input
@@ -131,11 +197,14 @@ export function TrailerFilters({
               min={0}
               placeholder="0"
               defaultValue={searchParams.get("min_price") ?? ""}
-              onBlur={(e) => setParams({ min_price: e.target.value })}
+              onBlur={(event) => setParams({ min_price: event.target.value })}
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="filter-max-price" className="text-xs font-normal text-muted-foreground">
+            <Label
+              htmlFor="filter-max-price"
+              className="text-xs font-normal text-muted-foreground"
+            >
               Max
             </Label>
             <Input
@@ -144,14 +213,14 @@ export function TrailerFilters({
               min={0}
               placeholder="Any"
               defaultValue={searchParams.get("max_price") ?? ""}
-              onBlur={(e) => setParams({ max_price: e.target.value })}
+              onBlur={(event) => setParams({ max_price: event.target.value })}
             />
           </div>
         </div>
       </fieldset>
 
       <div className="grid gap-2">
-        <Label htmlFor="filter-length">Minimum length (ft)</Label>
+        <Label htmlFor="filter-length">Trailer size</Label>
         <Select
           value={searchParams.get("min_length") ?? ANY}
           onValueChange={(value) => setParams({ min_length: value })}
@@ -200,7 +269,7 @@ export function TrailerFilters({
   )
 }
 
-export function TrailerSort() {
+export function TrailerSort({ mode }: { mode: "rental" | "sale" }) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -213,7 +282,8 @@ export function TrailerSort() {
         if (value === "featured") params.delete("sort")
         else params.set("sort", value)
         params.delete("page")
-        router.push(`${pathname}?${params.toString()}`)
+        const query = params.toString()
+        router.push(query ? `${pathname}?${query}` : pathname)
       }}
     >
       <SelectTrigger className="w-[190px]" aria-label="Sort trailers">
@@ -221,8 +291,13 @@ export function TrailerSort() {
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="featured">Featured first</SelectItem>
-        <SelectItem value="price_asc">Price: low to high</SelectItem>
-        <SelectItem value="price_desc">Price: high to low</SelectItem>
+        <SelectItem value="price_asc">
+          {mode === "rental" ? "Daily rate: low to high" : "Price: low to high"}
+        </SelectItem>
+        <SelectItem value="price_desc">
+          {mode === "rental" ? "Daily rate: high to low" : "Price: high to low"}
+        </SelectItem>
+        <SelectItem value="newest">Newest first</SelectItem>
         <SelectItem value="size_asc">Size: small to large</SelectItem>
         <SelectItem value="size_desc">Size: large to small</SelectItem>
         <SelectItem value="name">Name A–Z</SelectItem>
