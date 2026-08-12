@@ -1,8 +1,10 @@
 "use client"
 
+import * as React from "react"
 import { useActionState } from "react"
 import Link from "next/link"
 
+import { DuplicateWarning } from "@/components/customers/duplicate-warning"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -51,13 +53,39 @@ export function CustomerForm({
     action,
     {}
   )
+  const formRef = React.useRef<HTMLFormElement>(null)
+
+  const duplicates = state.duplicates ?? []
+
+  // Resubmits the same form with the duplicate acknowledged. The flag lives in
+  // a hidden input the action reads, so the decision travels with the request
+  // rather than being held in client state.
+  function confirmDespiteDuplicate() {
+    const form = formRef.current
+    if (!form) return
+    const flag = form.elements.namedItem(
+      "confirm_duplicate"
+    ) as HTMLInputElement | null
+    if (flag) flag.value = "1"
+    form.requestSubmit()
+  }
 
   return (
-    <form action={formAction} className="grid max-w-3xl gap-6">
+    <form ref={formRef} action={formAction} className="grid max-w-3xl gap-6">
+      <input type="hidden" name="confirm_duplicate" defaultValue="" />
+
       {state.error && (
         <Alert variant="destructive">
           <AlertDescription>{state.error}</AlertDescription>
         </Alert>
+      )}
+
+      {duplicates.length > 0 && (
+        <DuplicateWarning
+          duplicates={duplicates}
+          onConfirm={confirmDespiteDuplicate}
+          pending={pending}
+        />
       )}
 
       <Card>

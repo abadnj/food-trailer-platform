@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 
 import { getCurrentUser, requirePermission } from "@/lib/auth/permissions"
 import { createClient } from "@/lib/supabase/server"
+import { getActivityTimeline } from "@/lib/db/activity"
 import {
   customerDisplayName,
   formatCurrency,
@@ -11,12 +12,23 @@ import {
   formatDateTime,
   formatEnumLabel,
 } from "@/lib/utils/format"
+import type { QuoteStatus } from "@/lib/quotes/status"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { ActivityTimeline } from "@/components/admin/activity-timeline"
 import { AdminPageHeader } from "@/components/admin/admin-page-header"
 import { StatusBadge } from "@/components/admin/status-badge"
+import { QuoteItemEditor } from "@/components/quotes/quote-item-editor"
 import { QuoteStatusForm } from "@/components/quotes/quote-status-form"
+import { QuoteTermsForm } from "@/components/quotes/quote-terms-form"
 
 import { updateQuote } from "../actions"
+import {
+  addQuoteItem,
+  recalculateQuoteTotals,
+  removeQuoteItem,
+  updateQuoteItem,
+  updateQuoteTerms,
+} from "../item-actions"
 
 export const metadata: Metadata = { title: "Quote" }
 
@@ -27,6 +39,14 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
       <dd className="text-right text-sm font-medium">{value ?? "—"}</dd>
     </div>
   )
+}
+
+/** Statuses whose commercial terms are settled and shouldn't be edited freely. */
+const LOCKED_STATUSES: Record<string, string> = {
+  converted:
+    "This quote has been converted. Its line items are locked — create a new quote for any changes.",
+  accepted:
+    "The customer accepted this quote. Move it back to Preparing before changing line items.",
 }
 
 export default async function QuoteDetailPage({
@@ -42,25 +62,25 @@ export default async function QuoteDetailPage({
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "*, customers(id, first_name, last_name, company_name, email, phone), leads(id, first_name, last_name, company_name, email, phone), trailers(id, name, unit_number), quote_items(*)"
+      "*, customers(id, first_name, last_name, company_name, email, phone), leads(id, first_name, last_name, company_name, email, phone), trailers(id, name, unit_number), locations!quotes_location_id_fkey(name), quote_items(*)"
     )
     .eq("id", id)
     .maybeSingle()
 
   if (!quote) notFound()
 
-  const { data: activity } = await supabase
-    .from("activity_logs")
-    .select("id, activity_type, description, created_at")
-    .eq("entity_type", "quote")
-    .eq("entity_id", id)
-    .order("created_at", { ascending: false })
-    .limit(50)
+  const activity = await getActivityTimeline("quote", id)
 
-  const items = [...(quote.quote_items ?? [])].sort(
-    (a, b) => a.sort_order - b.sort_order
-  )
   const canEdit = permissions.has("quotes.edit")
+  const canViewIntegrations = permissions.has("settings.view")
+  const lockReason = LOCKED_STATUSES[quote.status]
+
+  const party = quote.customers ?? quote.leads
+  const partyHref = quote.customers
+    ? `/admin/customers/${quote.customers.id}`
+    : quote.leads
+      ? `/admin/leads/${quote.leads.id}`
+      : null
 
   return (
     <>
@@ -70,50 +90,35 @@ export default async function QuoteDetailPage({
         breadcrumb={[{ name: "Quotes", href: "/admin/quotes" }]}
       />
 
-      <div className="mb-6">
+      <div className="mb-6 flex flex-wrap items-center gap-3 text-sm">
         <StatusBadge status={quote.status} />
+        <span className="font-semibold">
+          {formatCurrency(Number(quote.total))}
+        </span>
+        {quote.expires_at && (
+          <span className="text-muted-foreground">
+            Expires {formatDate(quote.expires_at)}
+          </span>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-        <div className="grid gap-6">
+        <div className="grid min-w-0 gap-6">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Line items</CardTitle>
             </CardHeader>
             <CardContent>
-              {items.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead className="text-left">
-                      <tr className="border-b">
-                        <th className="pb-2 font-medium">Description</th>
-                        <th className="pb-2 text-right font-medium">Qty</th>
-                        <th className="pb-2 text-right font-medium">Unit</th>
-                        <th className="pb-2 text-right font-medium">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {items.map((item) => (
-                        <tr key={item.id}>
-                          <td className="py-2">{item.description}</td>
-                          <td className="py-2 text-right">{Number(item.quantity)}</td>
-                          <td className="py-2 text-right">
-                            {formatCurrency(Number(item.unit_price))}
-                          </td>
-                          <td className="py-2 text-right font-medium">
-                            {formatCurrency(Number(item.total))}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  No line items yet. Custom builds and general inquiries are
-                  priced manually.
-                </p>
-              )}
+              <QuoteItemEditor
+                items={quote.quote_items}
+                locked={Boolean(lockReason)}
+                lockReason={lockReason}
+                addAction={addQuoteItem.bind(null, id)}
+                updateAction={(itemId) => updateQuoteItem.bind(null, id, itemId)}
+                removeAction={(itemId) => removeQuoteItem.bind(null, id, itemId)}
+                recalculateAction={recalculateQuoteTotals.bind(null, id)}
+                canEdit={canEdit}
+              />
 
               <dl className="mt-6 space-y-1.5 border-t pt-4 text-sm">
                 <div className="flex justify-between">
@@ -135,7 +140,9 @@ export default async function QuoteDetailPage({
                   <dd>{formatCurrency(Number(quote.tax_total))}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Deposit</dt>
+                  <dt className="text-muted-foreground">
+                    Deposit (refundable)
+                  </dt>
                   <dd>{formatCurrency(Number(quote.deposit_amount))}</dd>
                 </div>
                 <div className="flex justify-between border-t pt-2 text-base font-semibold">
@@ -143,6 +150,9 @@ export default async function QuoteDetailPage({
                   <dd>{formatCurrency(Number(quote.total))}</dd>
                 </div>
               </dl>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Totals are calculated on the server from the line items above.
+              </p>
             </CardContent>
           </Card>
 
@@ -162,12 +172,27 @@ export default async function QuoteDetailPage({
           {canEdit && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Manage quote</CardTitle>
+                <CardTitle className="text-base">Deposit & expiry</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <QuoteTermsForm
+                  action={updateQuoteTerms.bind(null, id)}
+                  depositAmount={Number(quote.deposit_amount)}
+                  expiresAt={quote.expires_at}
+                />
+              </CardContent>
+            </Card>
+          )}
+
+          {canEdit && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Status & notes</CardTitle>
               </CardHeader>
               <CardContent>
                 <QuoteStatusForm
                   action={updateQuote.bind(null, id)}
-                  currentStatus={quote.status}
+                  currentStatus={quote.status as QuoteStatus}
                   internalNotes={quote.internal_notes}
                 />
               </CardContent>
@@ -179,28 +204,10 @@ export default async function QuoteDetailPage({
               <CardTitle className="text-base">Activity</CardTitle>
             </CardHeader>
             <CardContent>
-              {activity && activity.length > 0 ? (
-                <ol className="space-y-4">
-                  {activity.map((entry) => (
-                    <li key={entry.id} className="flex gap-3">
-                      <div
-                        className="mt-1.5 size-2 shrink-0 rounded-full bg-orange-500"
-                        aria-hidden
-                      />
-                      <div>
-                        <p className="text-sm">{entry.description}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {formatDateTime(entry.created_at)}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  No activity recorded yet.
-                </p>
-              )}
+              <ActivityTimeline
+                entries={activity}
+                emptyDescription="Status changes and line item edits for this quote are logged here."
+              />
             </CardContent>
           </Card>
         </div>
@@ -213,31 +220,22 @@ export default async function QuoteDetailPage({
             <CardContent>
               <dl>
                 <DetailRow
-                  label="Customer"
+                  label={quote.customers ? "Customer" : "Lead"}
                   value={
-                    quote.customers ? (
-                      <Link
-                        href={`/admin/customers/${quote.customers.id}`}
-                        className="hover:underline"
-                      >
-                        {customerDisplayName(quote.customers)}
+                    party && partyHref ? (
+                      <Link href={partyHref} className="hover:underline">
+                        {customerDisplayName(party)}
                       </Link>
                     ) : null
                   }
                 />
+                <DetailRow label="Email" value={party?.email} />
+                <DetailRow label="Phone" value={party?.phone} />
                 <DetailRow
-                  label="Lead"
-                  value={
-                    quote.leads ? (
-                      <Link
-                        href={`/admin/leads/${quote.leads.id}`}
-                        className="hover:underline"
-                      >
-                        {customerDisplayName(quote.leads)}
-                      </Link>
-                    ) : null
-                  }
+                  label="Type"
+                  value={formatEnumLabel(quote.quote_type)}
                 />
+                <DetailRow label="Location" value={quote.locations?.name} />
                 <DetailRow
                   label="Trailer"
                   value={
@@ -273,7 +271,10 @@ export default async function QuoteDetailPage({
             </CardHeader>
             <CardContent>
               <dl>
-                <DetailRow label="Created" value={formatDateTime(quote.created_at)} />
+                <DetailRow
+                  label="Created"
+                  value={formatDateTime(quote.created_at)}
+                />
                 <DetailRow
                   label="Sent"
                   value={quote.sent_at ? formatDateTime(quote.sent_at) : null}
@@ -284,15 +285,37 @@ export default async function QuoteDetailPage({
                 />
                 <DetailRow
                   label="Accepted"
-                  value={quote.accepted_at ? formatDateTime(quote.accepted_at) : null}
+                  value={
+                    quote.accepted_at ? formatDateTime(quote.accepted_at) : null
+                  }
                 />
                 <DetailRow
                   label="Rejected"
-                  value={quote.rejected_at ? formatDateTime(quote.rejected_at) : null}
+                  value={
+                    quote.rejected_at ? formatDateTime(quote.rejected_at) : null
+                  }
                 />
               </dl>
             </CardContent>
           </Card>
+
+          {canViewIntegrations && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">External IDs</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <dl>
+                  <DetailRow label="Zoho deal" value={quote.zoho_deal_id} />
+                  <DetailRow label="Zoho estimate" value={quote.zoho_estimate_id} />
+                  <DetailRow label="Zoho quote" value={quote.zoho_quote_id} />
+                </dl>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Populated once Zoho syncing is enabled.
+                </p>
+              </CardContent>
+            </Card>
+          )}
         </div>
       </div>
     </>

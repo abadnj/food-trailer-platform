@@ -1,10 +1,22 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { FilePlus2, FileText, Truck, UserPlus, UserRound } from "lucide-react"
+import {
+  CalendarPlus,
+  FilePlus2,
+  FileText,
+  Truck,
+  UserPlus,
+  UserRound,
+} from "lucide-react"
 
 import { createClient } from "@/lib/supabase/server"
 import { getCurrentUser } from "@/lib/auth/permissions"
-import { customerDisplayName, formatCurrency, formatDate } from "@/lib/utils/format"
+import {
+  customerDisplayName,
+  formatCurrency,
+  formatDate,
+  formatEnumLabel,
+} from "@/lib/utils/format"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -15,8 +27,22 @@ import {
 } from "@/components/ui/card"
 import { AdminPageHeader } from "@/components/admin/admin-page-header"
 import { StatusBadge } from "@/components/admin/status-badge"
+import { EmptyState } from "@/components/shared/empty-state"
 
 export const metadata: Metadata = { title: "Dashboard" }
+
+/** Statuses surfaced in the fleet breakdown, in operational order. */
+const TRACKED_STATUSES = [
+  "available",
+  "hold",
+  "reserved",
+  "rented",
+  "maintenance",
+  "inspection",
+  "cleaning",
+  "for_sale",
+  "inactive",
+] as const
 
 export default async function AdminDashboardPage() {
   const supabase = await createClient()
@@ -26,6 +52,8 @@ export default async function AdminDashboardPage() {
   const canViewCustomers = permissions.has("customers.view")
   const canViewLeads = permissions.has("leads.view")
   const canViewQuotes = permissions.has("quotes.view")
+
+  const noCount = Promise.resolve({ count: null })
 
   const [
     totalTrailers,
@@ -39,66 +67,77 @@ export default async function AdminDashboardPage() {
   ] = await Promise.all([
     canViewTrailers
       ? supabase.from("trailers").select("id", { count: "exact", head: true }).is("deleted_at", null)
-      : Promise.resolve({ count: null }),
+      : noCount,
     canViewTrailers
       ? supabase
           .from("trailers")
           .select("id", { count: "exact", head: true })
           .eq("status", "available")
           .is("deleted_at", null)
-      : Promise.resolve({ count: null }),
+      : noCount,
     canViewTrailers
       ? supabase
           .from("trailers")
           .select("id", { count: "exact", head: true })
           .eq("rental_enabled", true)
           .is("deleted_at", null)
-      : Promise.resolve({ count: null }),
+      : noCount,
     canViewTrailers
       ? supabase
           .from("trailers")
           .select("id", { count: "exact", head: true })
           .eq("sale_enabled", true)
           .is("deleted_at", null)
-      : Promise.resolve({ count: null }),
+      : noCount,
     canViewCustomers
       ? supabase
           .from("customers")
           .select("id", { count: "exact", head: true })
           .is("deleted_at", null)
-      : Promise.resolve({ count: null }),
+      : noCount,
     canViewLeads
-      ? supabase
-          .from("leads")
-          .select("id", { count: "exact", head: true })
-          .eq("status", "new")
-      : Promise.resolve({ count: null }),
+      ? supabase.from("leads").select("id", { count: "exact", head: true }).eq("status", "new")
+      : noCount,
     canViewQuotes
       ? supabase
           .from("quotes")
           .select("id", { count: "exact", head: true })
           .in("status", ["requested", "preparing", "sent", "viewed"])
-      : Promise.resolve({ count: null }),
+      : noCount,
     canViewQuotes
       ? supabase
           .from("quotes")
           .select("id", { count: "exact", head: true })
           .in("status", ["sent", "viewed"])
-      : Promise.resolve({ count: null }),
+      : noCount,
   ])
+
+  // Fleet breakdown: one grouped read rather than nine count queries.
+  const { data: statusRows } = canViewTrailers
+    ? await supabase.from("trailers").select("status").is("deleted_at", null)
+    : { data: null }
+
+  const statusCounts = new Map<string, number>()
+  for (const row of statusRows ?? []) {
+    statusCounts.set(row.status, (statusCounts.get(row.status) ?? 0) + 1)
+  }
 
   const [recentLeads, recentQuotes, recentTrailers] = await Promise.all([
     canViewLeads
       ? supabase
           .from("leads")
-          .select("id, first_name, last_name, company_name, email, lead_type, status, created_at")
+          .select(
+            "id, first_name, last_name, company_name, email, lead_type, lead_source, status, created_at"
+          )
           .order("created_at", { ascending: false })
           .limit(5)
       : Promise.resolve({ data: null }),
     canViewQuotes
       ? supabase
           .from("quotes")
-          .select("id, quote_number, quote_type, status, total, created_at")
+          .select(
+            "id, quote_number, quote_type, status, total, created_at, customers(first_name, last_name, company_name), leads(first_name, last_name, company_name), trailers(name)"
+          )
           .order("created_at", { ascending: false })
           .limit(5)
       : Promise.resolve({ data: null }),
@@ -116,18 +155,18 @@ export default async function AdminDashboardPage() {
     { label: "Total trailers", value: totalTrailers.count, href: "/admin/trailers", show: canViewTrailers },
     { label: "Available now", value: availableTrailers.count, href: "/admin/trailers?status=available", show: canViewTrailers },
     { label: "Rental-enabled", value: rentalTrailers.count, href: "/admin/trailers?rental=true", show: canViewTrailers },
-    { label: "Sale-enabled", value: saleTrailers.count, href: "/admin/trailers?sale=true", show: canViewTrailers },
+    { label: "For sale", value: saleTrailers.count, href: "/admin/trailers?sale=true", show: canViewTrailers },
     { label: "Customers", value: totalCustomers.count, href: "/admin/customers", show: canViewCustomers },
     { label: "New leads", value: newLeads.count, href: "/admin/leads?status=new", show: canViewLeads },
     { label: "Open quotes", value: openQuotes.count, href: "/admin/quotes", show: canViewQuotes },
-    { label: "Awaiting response", value: awaitingQuotes.count, href: "/admin/quotes?status=sent", show: canViewQuotes },
+    { label: "Awaiting customer", value: awaitingQuotes.count, href: "/admin/quotes?status=sent", show: canViewQuotes },
   ].filter((metric) => metric.show)
 
   return (
     <>
       <AdminPageHeader
         title="Dashboard"
-        description="Today's snapshot of the fleet, pipeline and inbox."
+        description="Today's picture of the fleet, the pipeline and the inbox."
         actions={
           <>
             {permissions.has("customers.create") && (
@@ -151,6 +190,14 @@ export default async function AdminDashboardPage() {
                 <Link href="/admin/trailers/new">
                   <Truck className="mr-1 size-4" aria-hidden />
                   Add trailer
+                </Link>
+              </Button>
+            )}
+            {permissions.has("trailers.edit") && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/admin/trailers?block=1">
+                  <CalendarPlus className="mr-1 size-4" aria-hidden />
+                  Add availability block
                 </Link>
               </Button>
             )}
@@ -181,13 +228,45 @@ export default async function AdminDashboardPage() {
         ))}
       </div>
 
+      {/* Fleet status breakdown */}
+      {canViewTrailers && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle className="text-base">Trailer status</CardTitle>
+            <CardDescription>
+              Where every unit in the fleet currently sits.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {TRACKED_STATUSES.map((status) => {
+                const count = statusCounts.get(status) ?? 0
+                return (
+                  <li key={status}>
+                    <Link
+                      href={`/admin/trailers?status=${status}`}
+                      className="flex items-center justify-between gap-2 rounded-lg border p-3 transition-colors hover:border-orange-300"
+                    >
+                      <span className="min-w-0 truncate text-sm">
+                        {formatEnumLabel(status)}
+                      </span>
+                      <span className="text-lg font-semibold tabular-nums">
+                        {count}
+                      </span>
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
         {canViewLeads && (
           <Card>
             <CardHeader className="flex-row items-center justify-between space-y-0">
-              <div>
-                <CardTitle className="text-base">Recent leads</CardTitle>
-              </div>
+              <CardTitle className="text-base">Recent leads</CardTitle>
               <Button variant="ghost" size="sm" asChild>
                 <Link href="/admin/leads">View all</Link>
               </Button>
@@ -206,7 +285,9 @@ export default async function AdminDashboardPage() {
                             {customerDisplayName(lead)}
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
-                            {lead.email ?? "No email"} · {formatDate(lead.created_at)}
+                            {formatEnumLabel(lead.lead_type)} ·{" "}
+                            {formatEnumLabel(lead.lead_source)} ·{" "}
+                            {formatDate(lead.created_at)}
                           </p>
                         </div>
                         <StatusBadge status={lead.status} />
@@ -215,9 +296,7 @@ export default async function AdminDashboardPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  No leads yet.
-                </p>
+                <EmptyState title="No leads yet." />
               )}
             </CardContent>
           </Card>
@@ -234,30 +313,38 @@ export default async function AdminDashboardPage() {
             <CardContent>
               {recentQuotes.data && recentQuotes.data.length > 0 ? (
                 <ul className="divide-y">
-                  {recentQuotes.data.map((quote) => (
-                    <li key={quote.id} className="py-3 first:pt-0 last:pb-0">
-                      <Link
-                        href={`/admin/quotes/${quote.id}`}
-                        className="flex items-start justify-between gap-3 hover:underline"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">
-                            {quote.quote_number}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {formatCurrency(Number(quote.total))} ·{" "}
-                            {formatDate(quote.created_at)}
-                          </p>
-                        </div>
-                        <StatusBadge status={quote.status} />
-                      </Link>
-                    </li>
-                  ))}
+                  {recentQuotes.data.map((quote) => {
+                    const party = quote.customers ?? quote.leads
+                    return (
+                      <li key={quote.id} className="py-3 first:pt-0 last:pb-0">
+                        <Link
+                          href={`/admin/quotes/${quote.id}`}
+                          className="flex items-start justify-between gap-3 hover:underline"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">
+                              {quote.quote_number}
+                              <span className="ml-2 font-normal text-muted-foreground">
+                                {party ? customerDisplayName(party) : "—"}
+                              </span>
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {formatEnumLabel(quote.quote_type)}
+                              {quote.trailers?.name
+                                ? ` · ${quote.trailers.name}`
+                                : ""}{" "}
+                              · {formatCurrency(Number(quote.total))} ·{" "}
+                              {formatDate(quote.created_at)}
+                            </p>
+                          </div>
+                          <StatusBadge status={quote.status} />
+                        </Link>
+                      </li>
+                    )
+                  })}
                 </ul>
               ) : (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  No quote requests yet.
-                </p>
+                <EmptyState title="No open quotes." />
               )}
             </CardContent>
           </Card>
@@ -285,7 +372,8 @@ export default async function AdminDashboardPage() {
                             {trailer.name}
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
-                            {trailer.unit_number} · {formatDate(trailer.updated_at)}
+                            {trailer.unit_number} ·{" "}
+                            {formatDate(trailer.updated_at)}
                           </p>
                         </div>
                         <StatusBadge status={trailer.status} />
@@ -294,9 +382,7 @@ export default async function AdminDashboardPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  No trailers yet.
-                </p>
+                <EmptyState title="No trailers yet." />
               )}
             </CardContent>
           </Card>
@@ -306,7 +392,10 @@ export default async function AdminDashboardPage() {
       {metrics.length === 0 && (
         <Card className="mt-6">
           <CardContent className="py-12 text-center">
-            <FileText className="mx-auto size-10 text-muted-foreground/60" aria-hidden />
+            <FileText
+              className="mx-auto size-10 text-muted-foreground/60"
+              aria-hidden
+            />
             <p className="mt-3 text-sm text-muted-foreground">
               Your account has admin access but no data permissions yet. Ask an
               administrator to assign you a role.

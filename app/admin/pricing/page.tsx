@@ -17,6 +17,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AdminPageHeader } from "@/components/admin/admin-page-header"
 import { CollapsibleForm } from "@/components/admin/collapsible-form"
+import { PricingPreview } from "@/components/admin/pricing-preview"
 import { ToggleActive } from "@/components/admin/toggle-button"
 import { EmptyState } from "@/components/shared/empty-state"
 
@@ -63,7 +64,7 @@ export default async function PricingPage() {
       .order("radius_from"),
     supabase
       .from("trailers")
-      .select("id, name, daily_rate, weekly_rate, monthly_rate, security_deposit, cleaning_fee, minimum_rental_days, rental_enabled")
+      .select("id, name, unit_number, daily_rate, weekly_rate, monthly_rate, security_deposit, cleaning_fee, minimum_rental_days, rental_enabled")
       .is("deleted_at", null)
       .eq("rental_enabled", true)
       .order("unit_number"),
@@ -85,6 +86,7 @@ export default async function PricingPage() {
           <TabsTrigger value="fees">Fee types</TabsTrigger>
           <TabsTrigger value="mileage">Mileage</TabsTrigger>
           <TabsTrigger value="delivery">Delivery zones</TabsTrigger>
+          <TabsTrigger value="preview">Preview</TabsTrigger>
         </TabsList>
 
         <TabsContent value="base">
@@ -713,6 +715,20 @@ export default async function PricingPage() {
               <EmptyState title="No delivery zones configured." />
             )}
           </div>
+        </TabsContent>
+
+        <TabsContent value="preview">
+          <PricingPreview
+            trailers={(trailers ?? []).map((trailer) => ({
+              id: trailer.id,
+              name: trailer.name,
+              unit_number: trailer.unit_number,
+            }))}
+            deliveryZones={(zones ?? []).map((zone) => ({
+              id: zone.id,
+              name: zone.name,
+            }))}
+          />
         </TabsContent>
       </Tabs>
     </>

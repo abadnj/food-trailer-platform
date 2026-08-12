@@ -20,7 +20,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { AdminPageHeader } from "@/components/admin/admin-page-header"
 import { DataTable, type Column } from "@/components/admin/data-table"
 import { FilterSelect } from "@/components/admin/filter-select"
+import { LEAD_SORTS, resolveSort } from "@/lib/db/admin-sort"
 import { SearchInput } from "@/components/admin/search-input"
+import { SortSelect } from "@/components/admin/sort-select"
 import { StatusBadge } from "@/components/admin/status-badge"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PaginationNav } from "@/components/shared/pagination-nav"
@@ -39,6 +41,7 @@ interface LeadRow {
   lead_type: string
   lead_source: string
   status: string
+  assigned_to: string | null
   created_at: string
 }
 
@@ -105,11 +108,27 @@ async function LeadList({ params }: { params: SearchParams }) {
     "other",
   ] as const)
   const assigned = firstParam(params.assigned)
+  const { spec: sort } = resolveSort(params, LEAD_SORTS, "newest")
+
+  // Staff list for the assignee filter and the assigned-user column.
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select("id, first_name, last_name, email")
+
+  const staffNames = new Map<string, string>()
+  for (const profile of profiles ?? []) {
+    staffNames.set(
+      profile.id,
+      [profile.first_name, profile.last_name].filter(Boolean).join(" ") ||
+        profile.email ||
+        "Unknown user"
+    )
+  }
 
   let query = supabase
     .from("leads")
     .select(
-      "id, first_name, last_name, company_name, email, phone, lead_type, lead_source, status, created_at",
+      "id, first_name, last_name, company_name, email, phone, lead_type, lead_source, status, assigned_to, created_at",
       { count: "exact" }
     )
 
@@ -117,7 +136,8 @@ async function LeadList({ params }: { params: SearchParams }) {
   if (type) query = query.eq("lead_type", type)
   if (source) query = query.eq("lead_source", source)
   if (assigned === "unassigned") query = query.is("assigned_to", null)
-  if (assigned === "assigned") query = query.not("assigned_to", "is", null)
+  else if (assigned === "assigned") query = query.not("assigned_to", "is", null)
+  else if (assigned) query = query.eq("assigned_to", assigned)
 
   if (search) {
     const digits = normalizePhone(search)
@@ -134,7 +154,7 @@ async function LeadList({ params }: { params: SearchParams }) {
 
   const [from, to] = pageRange(page)
   const { data, count, error } = await query
-    .order("created_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
     .range(from, to)
 
   if (error) {
@@ -163,6 +183,15 @@ async function LeadList({ params }: { params: SearchParams }) {
     { key: "type", header: "Type", cell: (row) => formatEnumLabel(row.lead_type) },
     { key: "source", header: "Source", cell: (row) => formatEnumLabel(row.lead_source) },
     { key: "status", header: "Status", cell: (row) => <StatusBadge status={row.status} /> },
+    {
+      key: "assigned",
+      header: "Assigned to",
+      cell: (row) =>
+        row.assigned_to
+          ? (staffNames.get(row.assigned_to) ?? "Unknown user")
+          : "Unassigned",
+      hideBelow: "xl",
+    },
     { key: "created", header: "Received", cell: (row) => formatDate(row.created_at) },
   ]
 
@@ -215,10 +244,24 @@ async function LeadList({ params }: { params: SearchParams }) {
           label="Assignment"
           allLabel="Anyone"
           options={[
-            { value: "assigned", label: "Assigned" },
+            { value: "assigned", label: "Anyone assigned" },
             { value: "unassigned", label: "Unassigned" },
+            ...[...staffNames.entries()].map(([id, name]) => ({
+              value: id,
+              label: name,
+            })),
           ]}
-          className="w-full sm:w-[150px]"
+          className="w-full sm:w-[170px]"
+        />
+        <SortSelect
+          options={[
+            { value: "newest", label: "Newest first" },
+            { value: "oldest", label: "Oldest first" },
+            { value: "name", label: "Name A–Z" },
+            { value: "status", label: "Status" },
+            { value: "type", label: "Lead type" },
+          ]}
+          defaultValue="newest"
         />
         <p className="ml-auto text-sm text-muted-foreground" aria-live="polite">
           {count ?? 0} {count === 1 ? "lead" : "leads"}

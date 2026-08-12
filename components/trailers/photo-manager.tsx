@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
+import { ConfirmAction } from "@/components/admin/confirm-action"
 import { EmptyState } from "@/components/shared/empty-state"
 import { TrailerImage } from "@/components/trailers/trailer-image"
 import type { TrailerPhoto } from "@/types/domain"
@@ -225,18 +226,18 @@ export function PhotoManager({
                         <span className="sr-only">Move down</span>
                       </Button>
                     </form>
-                    <form action={deleteAction.bind(null, photo.id)} className="ml-auto">
-                      <Button
-                        type="submit"
-                        variant="outline"
-                        size="sm"
-                        title="Remove photo"
+                    <div className="ml-auto">
+                      <ConfirmAction
+                        action={deleteAction.bind(null, photo.id)}
+                        title="Remove this photo?"
+                        description="The photo record and its uploaded file are both removed. If this was the primary photo, the next one takes over. This is recorded in the audit log."
+                        confirmLabel="Remove photo"
+                        destructive
                         className="text-red-600 hover:text-red-700"
-                      >
-                        <Trash2 className="size-3.5" aria-hidden />
-                        <span className="sr-only">Remove photo</span>
-                      </Button>
-                    </form>
+                        triggerIcon={<Trash2 className="size-3.5" aria-hidden />}
+                        srLabel="Remove photo"
+                      />
+                    </div>
                   </div>
                 )}
               </div>

@@ -22,6 +22,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet"
 import { AdminNav } from "@/components/admin/admin-nav"
+import { GlobalSearch } from "@/components/admin/global-search"
 
 export function AdminShell({
   permissions,
@@ -91,6 +92,10 @@ export function AdminShell({
               </SheetContent>
             </Sheet>
             <span className="font-semibold lg:hidden">Operations</span>
+          </div>
+
+          <div className="mx-auto hidden sm:block">
+            <GlobalSearch />
           </div>
 
           <DropdownMenu>

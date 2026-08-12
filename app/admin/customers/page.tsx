@@ -13,14 +13,20 @@ import {
   parsePageParams,
   totalPages,
 } from "@/lib/db/pagination"
+import { CUSTOMER_SORTS, resolveSort } from "@/lib/db/admin-sort"
 import { normalizePhone } from "@/lib/utils/normalize"
-import { customerDisplayName, formatDate } from "@/lib/utils/format"
+import {
+  customerDisplayName,
+  formatDate,
+  formatEnumLabel,
+} from "@/lib/utils/format"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AdminPageHeader } from "@/components/admin/admin-page-header"
 import { DataTable, type Column } from "@/components/admin/data-table"
 import { FilterSelect } from "@/components/admin/filter-select"
 import { SearchInput } from "@/components/admin/search-input"
+import { SortSelect } from "@/components/admin/sort-select"
 import { StatusBadge } from "@/components/admin/status-badge"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PaginationNav } from "@/components/shared/pagination-nav"
@@ -38,6 +44,8 @@ interface CustomerRow {
   phone: string | null
   customer_type: string
   status: string
+  source: string | null
+  lead_source: string | null
   created_at: string
 }
 
@@ -84,17 +92,34 @@ async function CustomerList({ params }: { params: SearchParams }) {
     "archived",
   ] as const)
   const type = enumParam(params.type, ["individual", "business"] as const)
+  const source = firstParam(params.source)
+  const leadSource = enumParam(params.lead_source, [
+    "website",
+    "facebook",
+    "instagram",
+    "phone",
+    "sms",
+    "referral",
+    "organic",
+    "paid_search",
+    "direct",
+    "walk_in",
+    "other",
+  ] as const)
+  const { spec: sort } = resolveSort(params, CUSTOMER_SORTS, "newest")
 
   let query = supabase
     .from("customers")
     .select(
-      "id, first_name, last_name, company_name, email, phone, customer_type, status, created_at",
+      "id, first_name, last_name, company_name, email, phone, customer_type, status, source, lead_source, created_at",
       { count: "exact" }
     )
     .is("deleted_at", null)
 
   if (status) query = query.eq("status", status)
   if (type) query = query.eq("customer_type", type)
+  if (source) query = query.eq("source", source)
+  if (leadSource) query = query.eq("lead_source", leadSource)
 
   if (search) {
     const digits = normalizePhone(search)
@@ -111,7 +136,7 @@ async function CustomerList({ params }: { params: SearchParams }) {
 
   const [from, to] = pageRange(page)
   const { data, count, error } = await query
-    .order("created_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
     .range(from, to)
 
   if (error) {
@@ -152,6 +177,13 @@ async function CustomerList({ params }: { params: SearchParams }) {
     },
     { key: "status", header: "Status", cell: (row) => <StatusBadge status={row.status} /> },
     {
+      key: "source",
+      header: "Source",
+      cell: (row) =>
+        row.source ?? (row.lead_source ? formatEnumLabel(row.lead_source) : "—"),
+      hideBelow: "xl",
+    },
+    {
       key: "created",
       header: "Added",
       cell: (row) => formatDate(row.created_at),
@@ -183,6 +215,32 @@ async function CustomerList({ params }: { params: SearchParams }) {
             { value: "individual", label: "Individual" },
             { value: "business", label: "Business" },
           ]}
+        />
+        <FilterSelect
+          paramName="lead_source"
+          label="Lead source"
+          allLabel="All lead sources"
+          options={[
+            { value: "website", label: "Website" },
+            { value: "facebook", label: "Facebook" },
+            { value: "instagram", label: "Instagram" },
+            { value: "phone", label: "Phone" },
+            { value: "referral", label: "Referral" },
+            { value: "organic", label: "Organic" },
+            { value: "paid_search", label: "Paid search" },
+            { value: "walk_in", label: "Walk-in" },
+            { value: "other", label: "Other" },
+          ]}
+        />
+        <SortSelect
+          options={[
+            { value: "newest", label: "Newest first" },
+            { value: "oldest", label: "Oldest first" },
+            { value: "name", label: "Name A–Z" },
+            { value: "company", label: "Company A–Z" },
+            { value: "status", label: "Status" },
+          ]}
+          defaultValue="newest"
         />
         <p className="ml-auto text-sm text-muted-foreground" aria-live="polite">
           {count ?? 0} {count === 1 ? "customer" : "customers"}

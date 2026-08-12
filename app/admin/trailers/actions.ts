@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
+import { z } from "zod"
 
 import { assertPermission } from "@/lib/auth/permissions"
 import { createClient } from "@/lib/supabase/server"
@@ -10,6 +11,7 @@ import { formatEnumLabel } from "@/lib/utils/format"
 import {
   availabilityBlockSchema,
   trailerSchema,
+  trailerStatusEnum,
   type TrailerInput,
 } from "@/lib/validation/trailer"
 
@@ -17,6 +19,15 @@ export interface TrailerFormState {
   error?: string
   success?: string
 }
+
+/** Money field that may be left blank, meaning "not published". */
+const optionalMoney = z.preprocess(
+  (value) =>
+    value === "" || value === null || value === undefined
+      ? undefined
+      : Number(value),
+  z.number().nonnegative("Amounts cannot be negative.").optional()
+)
 
 function parseForm(formData: FormData) {
   const checkbox = (name: string) => formData.get(name) === "on"
@@ -505,5 +516,144 @@ export async function deletePhoto(trailerId: string, photoId: string) {
     }
   }
 
+  revalidatePath(`/admin/trailers/${trailerId}`)
+}
+
+// ---------------------------------------------------------------------------
+// Pricing (edited inline on the trailer's Pricing tab)
+// ---------------------------------------------------------------------------
+const pricingSchema = z.object({
+  daily_rate: optionalMoney,
+  weekly_rate: optionalMoney,
+  monthly_rate: optionalMoney,
+  security_deposit: optionalMoney,
+  cleaning_fee: optionalMoney,
+  mileage_rate: optionalMoney,
+  sale_price: optionalMoney,
+  replacement_value: optionalMoney,
+  minimum_rental_days: z.preprocess(
+    (v) => (v === "" || v === null || v === undefined ? 1 : Number(v)),
+    z.number().int().min(1, "Minimum rental must be at least one day.")
+  ),
+})
+
+export async function updateTrailerPricing(
+  trailerId: string,
+  _prev: TrailerFormState,
+  formData: FormData
+): Promise<TrailerFormState> {
+  const { user } = await assertPermission("trailers.edit")
+
+  const parsed = pricingSchema.safeParse({
+    daily_rate: formData.get("daily_rate") ?? "",
+    weekly_rate: formData.get("weekly_rate") ?? "",
+    monthly_rate: formData.get("monthly_rate") ?? "",
+    security_deposit: formData.get("security_deposit") ?? "",
+    cleaning_fee: formData.get("cleaning_fee") ?? "",
+    mileage_rate: formData.get("mileage_rate") ?? "",
+    sale_price: formData.get("sale_price") ?? "",
+    replacement_value: formData.get("replacement_value") ?? "",
+    minimum_rental_days: formData.get("minimum_rental_days") ?? 1,
+  })
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the rates." }
+  }
+
+  const supabase = await createClient()
+  const { data: previous } = await supabase
+    .from("trailers")
+    .select(
+      "daily_rate, weekly_rate, monthly_rate, security_deposit, cleaning_fee, mileage_rate, sale_price, replacement_value, minimum_rental_days"
+    )
+    .eq("id", trailerId)
+    .maybeSingle()
+
+  const row = {
+    daily_rate: parsed.data.daily_rate ?? null,
+    weekly_rate: parsed.data.weekly_rate ?? null,
+    monthly_rate: parsed.data.monthly_rate ?? null,
+    security_deposit: parsed.data.security_deposit ?? null,
+    cleaning_fee: parsed.data.cleaning_fee ?? null,
+    mileage_rate: parsed.data.mileage_rate ?? null,
+    sale_price: parsed.data.sale_price ?? null,
+    replacement_value: parsed.data.replacement_value ?? null,
+    minimum_rental_days: parsed.data.minimum_rental_days,
+    updated_by: user.id,
+  }
+
+  const { error } = await supabase
+    .from("trailers")
+    .update(row)
+    .eq("id", trailerId)
+
+  if (error) {
+    console.error("Trailer pricing update failed:", error.message)
+    return { error: "We couldn't save these rates. Please try again." }
+  }
+
+  await auditLog({
+    action: "trailer.pricing_changed",
+    entityType: "trailer",
+    entityId: trailerId,
+    previousValues: previous ?? null,
+    newValues: row,
+  })
+  await activityLog({
+    entityType: "trailer",
+    entityId: trailerId,
+    activityType: "pricing_changed",
+    description: "Trailer rates updated.",
+  })
+
+  revalidatePath(`/admin/trailers/${trailerId}`)
+  revalidatePath("/admin/pricing")
+  return { success: "Rates saved." }
+}
+
+/** Status change on its own, so it can sit behind a confirmation dialog. */
+export async function changeTrailerStatus(
+  trailerId: string,
+  status: string
+) {
+  const { user } = await assertPermission("trailers.edit")
+
+  const parsed = trailerStatusEnum.safeParse(status)
+  if (!parsed.success) return
+
+  const supabase = await createClient()
+  const { data: previous } = await supabase
+    .from("trailers")
+    .select("status")
+    .eq("id", trailerId)
+    .maybeSingle()
+
+  if (!previous || previous.status === parsed.data) return
+
+  const { error } = await supabase
+    .from("trailers")
+    .update({ status: parsed.data, updated_by: user.id })
+    .eq("id", trailerId)
+
+  if (error) {
+    console.error("Trailer status change failed:", error.message)
+    return
+  }
+
+  await auditLog({
+    action: "trailer.status_changed",
+    entityType: "trailer",
+    entityId: trailerId,
+    previousValues: { status: previous.status },
+    newValues: { status: parsed.data },
+  })
+  await activityLog({
+    entityType: "trailer",
+    entityId: trailerId,
+    activityType: "status_change",
+    description: `Trailer status changed from ${formatEnumLabel(previous.status)} to ${formatEnumLabel(parsed.data)}.`,
+  })
+
+  revalidatePath("/admin/trailers")
   revalidatePath(`/admin/trailers/${trailerId}`)
 }

@@ -5,23 +5,20 @@ import { ExternalLink, Pencil } from "lucide-react"
 
 import { getCurrentUser, requirePermission } from "@/lib/auth/permissions"
 import { createClient } from "@/lib/supabase/server"
-import {
-  formatCurrency,
-  formatDate,
-  formatDateTime,
-  formatEnumLabel,
-} from "@/lib/utils/format"
+import { formatDate } from "@/lib/utils/format"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { getActivityTimeline } from "@/lib/db/activity"
+import { ActivityTimeline } from "@/components/admin/activity-timeline"
 import { AdminPageHeader } from "@/components/admin/admin-page-header"
 import { StatusBadge } from "@/components/admin/status-badge"
-import { EmptyState } from "@/components/shared/empty-state"
 import { AvailabilityManager } from "@/components/trailers/availability-manager"
 import { EquipmentManager } from "@/components/trailers/equipment-manager"
 import { FeatureManager } from "@/components/trailers/feature-manager"
 import { PhotoManager } from "@/components/trailers/photo-manager"
+import { TrailerPricingForm } from "@/components/trailers/trailer-pricing-form"
 import { TrailerSpecifications } from "@/components/trailers/trailer-specifications"
 
 import {
@@ -34,6 +31,7 @@ import {
   removeEquipment,
   setPrimaryPhoto,
   setTrailerFeatures,
+  updateTrailerPricing,
 } from "../actions"
 
 export const metadata: Metadata = { title: "Trailer" }
@@ -69,7 +67,7 @@ export default async function TrailerDetailPage({
 
   if (!trailer) notFound()
 
-  const [{ data: features }, { data: blocks }, { data: activity }] =
+  const [{ data: features }, { data: blocks }, activity] =
     await Promise.all([
       supabase
         .from("trailer_features")
@@ -81,13 +79,7 @@ export default async function TrailerDetailPage({
         .select("*")
         .eq("trailer_id", id)
         .order("start_at", { ascending: false }),
-      supabase
-        .from("activity_logs")
-        .select("id, activity_type, description, created_at")
-        .eq("entity_type", "trailer")
-        .eq("entity_id", id)
-        .order("created_at", { ascending: false })
-        .limit(50),
+      getActivityTimeline("trailer", id),
     ])
 
   const assignedIds = (trailer.trailer_feature_assignments ?? []).map(
@@ -238,47 +230,23 @@ export default async function TrailerDetailPage({
         </TabsContent>
 
         <TabsContent value="pricing">
-          <Card className="max-w-xl">
+          <Card>
             <CardHeader>
               <CardTitle className="text-base">Base rates</CardTitle>
             </CardHeader>
             <CardContent>
-              <dl>
-                <DetailRow label="Daily rate" value={formatCurrency(trailer.daily_rate)} />
-                <DetailRow label="Weekly rate" value={formatCurrency(trailer.weekly_rate)} />
-                <DetailRow label="Monthly rate" value={formatCurrency(trailer.monthly_rate)} />
-                <DetailRow
-                  label="Security deposit"
-                  value={formatCurrency(trailer.security_deposit)}
-                />
-                <DetailRow label="Cleaning fee" value={formatCurrency(trailer.cleaning_fee)} />
-                <DetailRow
-                  label="Mileage rate"
-                  value={
-                    trailer.mileage_rate
-                      ? `${formatCurrency(trailer.mileage_rate)}/mile`
-                      : null
-                  }
-                />
-                <DetailRow
-                  label="Minimum rental"
-                  value={`${trailer.minimum_rental_days} day${trailer.minimum_rental_days === 1 ? "" : "s"}`}
-                />
-                <DetailRow label="Sale price" value={formatCurrency(trailer.sale_price)} />
-              </dl>
+              <TrailerPricingForm
+                action={updateTrailerPricing.bind(null, id)}
+                rates={trailer}
+                canEdit={canEdit}
+              />
               <p className="mt-4 text-xs text-muted-foreground">
-                Seasonal, weekend and long-term rules apply on top of these base
-                rates. Manage them in{" "}
+                Manage seasonal, weekend and long-term rules in{' '}
                 <Link href="/admin/pricing" className="underline">
                   Pricing
                 </Link>
                 .
               </p>
-              {canEdit && (
-                <Button variant="outline" className="mt-4" asChild>
-                  <Link href={`/admin/trailers/${id}/edit`}>Edit rates</Link>
-                </Button>
-              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -293,34 +261,14 @@ export default async function TrailerDetailPage({
         </TabsContent>
 
         <TabsContent value="activity">
-          {activity && activity.length > 0 ? (
-            <Card>
-              <CardContent className="pt-6">
-                <ol className="space-y-4">
-                  {activity.map((entry) => (
-                    <li key={entry.id} className="flex gap-3">
-                      <div
-                        className="mt-1.5 size-2 shrink-0 rounded-full bg-orange-500"
-                        aria-hidden
-                      />
-                      <div>
-                        <p className="text-sm">{entry.description}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {formatEnumLabel(entry.activity_type)} ·{" "}
-                          {formatDateTime(entry.created_at)}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </CardContent>
-            </Card>
-          ) : (
-            <EmptyState
-              title="No activity recorded yet."
-              description="Status changes and edits to this trailer are logged here."
-            />
-          )}
+          <Card>
+            <CardContent className="pt-6">
+              <ActivityTimeline
+                entries={activity}
+                emptyDescription="Status changes, rate updates and photo edits for this trailer are logged here."
+              />
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
     </>

@@ -6,12 +6,20 @@ import { redirect } from "next/navigation"
 import { assertPermission } from "@/lib/auth/permissions"
 import { createClient } from "@/lib/supabase/server"
 import { activityLog, auditLog } from "@/lib/db/logging"
+import {
+  findDuplicateCustomers,
+  type DuplicateMatch,
+} from "@/lib/customers/duplicates"
 import { customerSchema, type CustomerInput } from "@/lib/validation/customer"
 import { customerDisplayName } from "@/lib/utils/format"
 
 export interface CustomerFormState {
   error?: string
   fieldErrors?: Record<string, string>
+  /** Likely existing customers, surfaced instead of silently creating a copy. */
+  duplicates?: DuplicateMatch[]
+  /** Echoed back so the confirm step can resubmit without retyping. */
+  values?: Record<string, string>
 }
 
 function parseForm(formData: FormData) {
@@ -60,6 +68,27 @@ export async function createCustomer(
     return { error: parsed.error.issues[0]?.message ?? "Check the form." }
   }
 
+  // Warn about likely duplicates before writing. The confirm step resubmits
+  // with this flag set, so a deliberate second submit is required to proceed.
+  const acknowledged = formData.get("confirm_duplicate") === "1"
+  if (!acknowledged) {
+    const duplicates = await findDuplicateCustomers({
+      email: parsed.data.email,
+      phone: parsed.data.phone,
+    })
+
+    if (duplicates.length > 0) {
+      return {
+        duplicates,
+        values: Object.fromEntries(
+          [...formData.entries()]
+            .filter(([, value]) => typeof value === "string")
+            .map(([key, value]) => [key, String(value)])
+        ),
+      }
+    }
+  }
+
   const supabase = await createClient()
   const row = { ...toRow(parsed.data), created_by: user.id, updated_by: user.id }
 
@@ -78,13 +107,15 @@ export async function createCustomer(
     action: "customer.created",
     entityType: "customer",
     entityId: customer.id,
-    newValues: row,
+    newValues: { ...row, created_despite_duplicate_warning: acknowledged },
   })
   await activityLog({
     entityType: "customer",
     entityId: customer.id,
     activityType: "created",
-    description: `Customer ${customerDisplayName(parsed.data)} created.`,
+    description: acknowledged
+      ? `Customer ${customerDisplayName(parsed.data)} created after a duplicate warning was reviewed.`
+      : `Customer ${customerDisplayName(parsed.data)} created.`,
   })
 
   revalidatePath("/admin/customers")

@@ -10,11 +10,18 @@ import { activityLog, auditLog } from "@/lib/db/logging"
 import { estimateRental } from "@/lib/pricing/server"
 import { formatEnumLabel } from "@/lib/utils/format"
 import { quoteStatusEnum, quoteTypeEnum } from "@/lib/validation/quote"
+import { classifyTransition } from "@/lib/quotes/status"
 import type { Database } from "@/types/database"
 
 export interface QuoteAdminState {
   error?: string
   success?: string
+  /** Set when a legitimate-but-unusual status move needs explicit sign-off. */
+  needsConfirmation?: {
+    from: string
+    to: string
+    reason: string
+  }
 }
 
 const createQuoteSchema = z
@@ -241,6 +248,27 @@ export async function updateQuote(
 
   if (!previous) return { error: "Quote not found." }
 
+  // Enforce the transition rules server-side. The UI hides blocked options and
+  // prompts for guarded ones, but neither can be relied on.
+  const verdict = classifyTransition(previous.status, parsed.data.status)
+
+  if (verdict.kind === "blocked") {
+    return { error: verdict.reason }
+  }
+
+  if (
+    verdict.kind === "needs_confirmation" &&
+    formData.get("confirm_transition") !== "1"
+  ) {
+    return {
+      needsConfirmation: {
+        from: previous.status,
+        to: parsed.data.status,
+        reason: verdict.reason,
+      },
+    }
+  }
+
   const update: Database["public"]["Tables"]["quotes"]["Update"] = {
     status: parsed.data.status,
     internal_notes: parsed.data.internal_notes || null,
@@ -264,18 +292,22 @@ export async function updateQuote(
   }
 
   if (previous.status !== parsed.data.status) {
+    const guarded = verdict.kind === "needs_confirmation"
+
     await auditLog({
       action: "quote.status_changed",
       entityType: "quote",
       entityId: quoteId,
       previousValues: { status: previous.status },
-      newValues: { status: parsed.data.status },
+      newValues: { status: parsed.data.status, guarded_transition: guarded },
     })
     await activityLog({
       entityType: "quote",
       entityId: quoteId,
       activityType: "status_change",
-      description: `Quote status changed from ${formatEnumLabel(previous.status)} to ${formatEnumLabel(parsed.data.status)}.`,
+      description: guarded
+        ? `Quote status moved back from ${formatEnumLabel(previous.status)} to ${formatEnumLabel(parsed.data.status)} after confirmation.`
+        : `Quote status changed from ${formatEnumLabel(previous.status)} to ${formatEnumLabel(parsed.data.status)}.`,
     })
   } else {
     await auditLog({

@@ -13,7 +13,9 @@ import {
   parsePageParams,
   totalPages,
 } from "@/lib/db/pagination"
+import { TRAILER_SORTS, resolveSort } from "@/lib/db/admin-sort"
 import { formatCurrency } from "@/lib/utils/format"
+import { trailerImageUrl } from "@/lib/utils/images"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -21,7 +23,9 @@ import { AdminPageHeader } from "@/components/admin/admin-page-header"
 import { DataTable, type Column } from "@/components/admin/data-table"
 import { FilterSelect } from "@/components/admin/filter-select"
 import { SearchInput } from "@/components/admin/search-input"
+import { SortSelect } from "@/components/admin/sort-select"
 import { StatusBadge } from "@/components/admin/status-badge"
+import { TrailerImage } from "@/components/trailers/trailer-image"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PaginationNav } from "@/components/shared/pagination-nav"
 
@@ -39,8 +43,16 @@ interface TrailerRow {
   rental_enabled: boolean
   sale_enabled: boolean
   website_visible: boolean
+  featured: boolean
   trailer_categories: { name: string } | null
   locations: { name: string } | null
+  trailer_photos: {
+    storage_path: string
+    alt_text: string | null
+    is_primary: boolean
+    sort_order: number
+    website_visible: boolean
+  }[]
 }
 
 export default async function TrailersPage({
@@ -96,6 +108,9 @@ async function TrailerList({ params }: { params: SearchParams }) {
   const location = firstParam(params.location)
   const rental = firstParam(params.rental)
   const sale = firstParam(params.sale)
+  const featured = firstParam(params.featured)
+  const visible = firstParam(params.visible)
+  const { spec: sort } = resolveSort(params, TRAILER_SORTS, "unit")
 
   const [{ data: categories }, { data: locations }] = await Promise.all([
     supabase.from("trailer_categories").select("id, name").order("sort_order"),
@@ -105,7 +120,7 @@ async function TrailerList({ params }: { params: SearchParams }) {
   let query = supabase
     .from("trailers")
     .select(
-      "id, unit_number, name, status, daily_rate, sale_price, rental_enabled, sale_enabled, website_visible, trailer_categories(name), locations!trailers_location_id_fkey(name)",
+      "id, unit_number, name, status, daily_rate, sale_price, rental_enabled, sale_enabled, website_visible, featured, trailer_categories(name), locations!trailers_location_id_fkey(name), trailer_photos(storage_path, alt_text, is_primary, sort_order, website_visible)",
       { count: "exact" }
     )
     .is("deleted_at", null)
@@ -115,17 +130,27 @@ async function TrailerList({ params }: { params: SearchParams }) {
   if (location) query = query.eq("location_id", location)
   if (rental === "true") query = query.eq("rental_enabled", true)
   if (sale === "true") query = query.eq("sale_enabled", true)
+  if (featured === "true") query = query.eq("featured", true)
+  if (visible === "true") query = query.eq("website_visible", true)
+  if (visible === "false") query = query.eq("website_visible", false)
 
   if (search) {
-    const escaped = search.replace(/[%,]/g, "")
+    const escaped = search.replace(/[%,()]/g, "")
     query = query.or(
-      `name.ilike.%${escaped}%,unit_number.ilike.%${escaped}%,vin.ilike.%${escaped}%,slug.ilike.%${escaped}%`
+      [
+        `name.ilike.%${escaped}%`,
+        `unit_number.ilike.%${escaped}%`,
+        `vin.ilike.%${escaped}%`,
+        `manufacturer.ilike.%${escaped}%`,
+        `model.ilike.%${escaped}%`,
+        `slug.ilike.%${escaped}%`,
+      ].join(",")
     )
   }
 
   const [from, to] = pageRange(page)
   const { data, count, error } = await query
-    .order("unit_number")
+    .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
     .range(from, to)
 
   if (error) {
@@ -139,7 +164,35 @@ async function TrailerList({ params }: { params: SearchParams }) {
 
   const rows = (data ?? []) as unknown as TrailerRow[]
 
+  const primaryPhoto = (row: TrailerRow) =>
+    [...(row.trailer_photos ?? [])].sort(
+      (a, b) =>
+        Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order
+    )[0]
+
   const columns: Column<TrailerRow>[] = [
+    {
+      key: "photo",
+      header: "Photo",
+      cell: (row) => {
+        const photo = primaryPhoto(row)
+        return (
+          <Link
+            href={`/admin/trailers/${row.id}`}
+            className="relative block size-12 overflow-hidden rounded-md bg-muted"
+            tabIndex={-1}
+            aria-hidden
+          >
+            <TrailerImage
+              src={trailerImageUrl(photo?.storage_path)}
+              alt={photo?.alt_text ?? row.name}
+              sizes="48px"
+            />
+          </Link>
+        )
+      },
+      className: "w-16",
+    },
     {
       key: "unit",
       header: "Unit",
@@ -164,6 +217,12 @@ async function TrailerList({ params }: { params: SearchParams }) {
       cell: (row) => row.trailer_categories?.name ?? "—",
       hideBelow: "xl",
     },
+    {
+      key: "location",
+      header: "Location",
+      cell: (row) => row.locations?.name ?? "—",
+      hideBelow: "xl",
+    },
     { key: "status", header: "Status", cell: (row) => <StatusBadge status={row.status} /> },
     {
       key: "channels",
@@ -172,6 +231,7 @@ async function TrailerList({ params }: { params: SearchParams }) {
         <div className="flex flex-wrap justify-end gap-1 lg:justify-start">
           {row.rental_enabled && <Badge variant="secondary">Rent</Badge>}
           {row.sale_enabled && <Badge variant="secondary">Sale</Badge>}
+          {row.featured && <Badge>Featured</Badge>}
           {!row.website_visible && <Badge variant="outline">Hidden</Badge>}
         </div>
       ),
@@ -232,6 +292,34 @@ async function TrailerList({ params }: { params: SearchParams }) {
           allLabel="Any channel"
           options={[{ value: "true", label: "Sale-enabled" }]}
           className="w-full sm:w-[150px]"
+        />
+        <FilterSelect
+          paramName="featured"
+          label="Featured"
+          allLabel="Any"
+          options={[{ value: "true", label: "Featured only" }]}
+          className="w-full sm:w-[140px]"
+        />
+        <FilterSelect
+          paramName="visible"
+          label="Website visibility"
+          allLabel="Any visibility"
+          options={[
+            { value: "true", label: "Visible on site" },
+            { value: "false", label: "Hidden from site" },
+          ]}
+          className="w-full sm:w-[170px]"
+        />
+        <SortSelect
+          options={[
+            { value: "unit", label: "Unit number" },
+            { value: "name", label: "Name A–Z" },
+            { value: "newest", label: "Newest first" },
+            { value: "status", label: "Status" },
+            { value: "rate_desc", label: "Rate: high to low" },
+            { value: "rate_asc", label: "Rate: low to high" },
+          ]}
+          defaultValue="unit"
         />
         <p className="ml-auto text-sm text-muted-foreground" aria-live="polite">
           {count ?? 0} {count === 1 ? "trailer" : "trailers"}

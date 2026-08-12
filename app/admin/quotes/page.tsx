@@ -21,10 +21,13 @@ import {
 } from "@/lib/utils/format"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { QUOTE_SORTS, resolveSort } from "@/lib/db/admin-sort"
 import { AdminPageHeader } from "@/components/admin/admin-page-header"
 import { DataTable, type Column } from "@/components/admin/data-table"
+import { DateRangeFilter } from "@/components/admin/date-range-filter"
 import { FilterSelect } from "@/components/admin/filter-select"
 import { SearchInput } from "@/components/admin/search-input"
+import { SortSelect } from "@/components/admin/sort-select"
 import { StatusBadge } from "@/components/admin/status-badge"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PaginationNav } from "@/components/shared/pagination-nav"
@@ -40,6 +43,9 @@ interface QuoteRow {
   status: string
   total: number
   created_at: string
+  expires_at: string | null
+  requested_start_date: string | null
+  requested_end_date: string | null
   customers: { id: string; first_name: string | null; last_name: string | null; company_name: string | null } | null
   leads: { id: string; first_name: string | null; last_name: string | null; company_name: string | null } | null
   trailers: { name: string } | null
@@ -98,23 +104,72 @@ async function QuoteList({ params }: { params: SearchParams }) {
     "general",
   ] as const)
 
+  const locationId = firstParam(params.location)
+  const dateFrom = firstParam(params.from)
+  const dateTo = firstParam(params.to)
+  const { spec: sort } = resolveSort(params, QUOTE_SORTS, "newest")
+
+  const { data: locations } = await supabase
+    .from("locations")
+    .select("id, name")
+    .eq("is_active", true)
+    .order("name")
+
   let query = supabase
     .from("quotes")
     .select(
-      "id, quote_number, quote_type, status, total, created_at, customers(id, first_name, last_name, company_name), leads(id, first_name, last_name, company_name), trailers(name)",
+      "id, quote_number, quote_type, status, total, created_at, expires_at, requested_start_date, requested_end_date, customers(id, first_name, last_name, company_name), leads(id, first_name, last_name, company_name), trailers(name)",
       { count: "exact" }
     )
 
   if (status) query = query.eq("status", status)
   if (type) query = query.eq("quote_type", type)
+  if (locationId) query = query.eq("location_id", locationId)
+  if (dateFrom) query = query.gte("created_at", `${dateFrom}T00:00:00`)
+  if (dateTo) query = query.lte("created_at", `${dateTo}T23:59:59`)
+
   if (search) {
-    const escaped = search.replace(/[%,]/g, "")
-    query = query.ilike("quote_number", `%${escaped}%`)
+    const escaped = search.replace(/[%,()]/g, "")
+    // Quote number matches directly; matching a customer, lead, company or
+    // trailer name means resolving those ids first, because PostgREST can't
+    // filter on an embedded relation from the parent query.
+    const [customerIds, leadIds, trailerIds] = await Promise.all([
+      supabase
+        .from("customers")
+        .select("id")
+        .or(
+          `first_name.ilike.%${escaped}%,last_name.ilike.%${escaped}%,company_name.ilike.%${escaped}%`
+        )
+        .limit(50),
+      supabase
+        .from("leads")
+        .select("id")
+        .or(
+          `first_name.ilike.%${escaped}%,last_name.ilike.%${escaped}%,company_name.ilike.%${escaped}%`
+        )
+        .limit(50),
+      supabase
+        .from("trailers")
+        .select("id")
+        .or(`name.ilike.%${escaped}%,unit_number.ilike.%${escaped}%`)
+        .limit(50),
+    ])
+
+    const clauses = [`quote_number.ilike.%${escaped}%`]
+    const customerList = (customerIds.data ?? []).map((row) => row.id)
+    const leadList = (leadIds.data ?? []).map((row) => row.id)
+    const trailerList = (trailerIds.data ?? []).map((row) => row.id)
+
+    if (customerList.length) clauses.push(`customer_id.in.(${customerList.join(",")})`)
+    if (leadList.length) clauses.push(`lead_id.in.(${leadList.join(",")})`)
+    if (trailerList.length) clauses.push(`trailer_id.in.(${trailerList.join(",")})`)
+
+    query = query.or(clauses.join(","))
   }
 
   const [from, to] = pageRange(page)
   const { data, count, error } = await query
-    .order("created_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
     .range(from, to)
 
   if (error) {
@@ -153,11 +208,26 @@ async function QuoteList({ params }: { params: SearchParams }) {
     },
     { key: "type", header: "Type", cell: (row) => formatEnumLabel(row.quote_type) },
     { key: "status", header: "Status", cell: (row) => <StatusBadge status={row.status} /> },
+    {
+      key: "dates",
+      header: "Requested",
+      cell: (row) =>
+        row.requested_start_date
+          ? `${formatDate(row.requested_start_date)} – ${formatDate(row.requested_end_date)}`
+          : "—",
+      hideBelow: "xl",
+    },
     { key: "total", header: "Total", cell: (row) => formatCurrency(Number(row.total)) },
     {
       key: "created",
       header: "Created",
       cell: (row) => formatDate(row.created_at),
+      hideBelow: "xl",
+    },
+    {
+      key: "expires",
+      header: "Expires",
+      cell: (row) => (row.expires_at ? formatDate(row.expires_at) : "—"),
       hideBelow: "xl",
     },
   ]
@@ -192,6 +262,27 @@ async function QuoteList({ params }: { params: SearchParams }) {
             { value: "custom_build", label: "Custom build" },
             { value: "general", label: "General" },
           ]}
+        />
+        <FilterSelect
+          paramName="location"
+          label="Location"
+          allLabel="All locations"
+          options={(locations ?? []).map((location) => ({
+            value: location.id,
+            label: location.name,
+          }))}
+        />
+        <DateRangeFilter label="Created between" />
+        <SortSelect
+          options={[
+            { value: "newest", label: "Newest first" },
+            { value: "oldest", label: "Oldest first" },
+            { value: "number", label: "Quote number" },
+            { value: "value_desc", label: "Value: high to low" },
+            { value: "value_asc", label: "Value: low to high" },
+            { value: "status", label: "Status" },
+          ]}
+          defaultValue="newest"
         />
         <p className="ml-auto text-sm text-muted-foreground" aria-live="polite">
           {count ?? 0} {count === 1 ? "quote" : "quotes"}

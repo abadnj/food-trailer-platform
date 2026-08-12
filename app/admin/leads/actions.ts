@@ -6,13 +6,18 @@ import { redirect } from "next/navigation"
 import { assertPermission } from "@/lib/auth/permissions"
 import { createClient } from "@/lib/supabase/server"
 import { activityLog, auditLog } from "@/lib/db/logging"
+import {
+  findDuplicateCustomers,
+  type DuplicateMatch,
+} from "@/lib/customers/duplicates"
 import { leadSchema, type LeadInput } from "@/lib/validation/lead"
 import { customerDisplayName, formatEnumLabel } from "@/lib/utils/format"
-import { normalizeEmail, normalizePhone } from "@/lib/utils/normalize"
 
 export interface LeadFormState {
   error?: string
   success?: string
+  /** Existing customers this lead might already be, for the operator to judge. */
+  matches?: DuplicateMatch[]
 }
 
 function parseForm(formData: FormData) {
@@ -167,7 +172,13 @@ export async function addLeadActivity(
  * otherwise creates one. Always links the lead and marks it converted.
  */
 export async function convertLead(
-  leadId: string
+  leadId: string,
+  /**
+   * How to resolve the conversion. Omitted on the first call so the action can
+   * report any likely match and let the operator decide; supplied on the second
+   * call once they've chosen.
+   */
+  choice?: { mode: "link"; customerId: string } | { mode: "create" }
 ): Promise<LeadFormState> {
   const { user } = await assertPermission("leads.edit")
   await assertPermission("customers.create")
@@ -183,38 +194,42 @@ export async function convertLead(
   if (!lead) {
     return { error: "Lead not found." }
   }
+  // Guards against a double-submit or a stale tab converting twice.
   if (lead.customer_id) {
     return { error: "This lead is already linked to a customer." }
   }
-
-  const email = normalizeEmail(lead.email)
-  const phone = normalizePhone(lead.phone)
+  if (lead.status === "converted") {
+    return { error: "This lead has already been converted." }
+  }
 
   let customerId: string | null = null
+  let reused = false
 
-  if (email) {
-    const { data: match } = await supabase
+  if (choice?.mode === "link") {
+    // Confirm the chosen customer still exists before linking to it.
+    const { data: target } = await supabase
       .from("customers")
       .select("id")
-      .eq("normalized_email", email)
+      .eq("id", choice.customerId)
       .is("deleted_at", null)
-      .limit(1)
       .maybeSingle()
-    customerId = match?.id ?? null
-  }
 
-  if (!customerId && phone) {
-    const { data: match } = await supabase
-      .from("customers")
-      .select("id")
-      .eq("normalized_phone", phone)
-      .is("deleted_at", null)
-      .limit(1)
-      .maybeSingle()
-    customerId = match?.id ?? null
-  }
+    if (!target) {
+      return { error: "That customer no longer exists. Refresh and try again." }
+    }
+    customerId = target.id
+    reused = true
+  } else if (!choice) {
+    // First pass: surface likely matches rather than silently linking.
+    const matches = await findDuplicateCustomers({
+      email: lead.email,
+      phone: lead.phone,
+    })
 
-  let reused = true
+    if (matches.length > 0) {
+      return { matches }
+    }
+  }
 
   if (!customerId) {
     reused = false
@@ -243,14 +258,32 @@ export async function convertLead(
     customerId = created.id
   }
 
-  const { error: linkError } = await supabase
+  // Claim the lead with a compare-and-set: the update only applies while
+  // customer_id is still null, so two concurrent conversions can't both win.
+  // Whichever request loses gets zero rows back and stops here.
+  const { data: claimed, error: linkError } = await supabase
     .from("leads")
     .update({ customer_id: customerId, status: "converted" })
     .eq("id", leadId)
+    .is("customer_id", null)
+    .select("id")
 
   if (linkError) {
     console.error("Lead link failed:", linkError.message)
-    return { error: "Customer created but linking the lead failed." }
+    return { error: "We couldn't link the lead. Please try again." }
+  }
+
+  if (!claimed || claimed.length === 0) {
+    // Someone else converted this lead first. If this request had already
+    // created a customer for it, remove that now-orphaned record rather than
+    // leaving a duplicate behind.
+    if (!reused && customerId) {
+      await supabase.from("customers").delete().eq("id", customerId)
+    }
+    return {
+      error:
+        "This lead was converted by someone else a moment ago. Refresh to see the linked customer.",
+    }
   }
 
   await supabase.from("lead_activities").insert({

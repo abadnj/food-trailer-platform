@@ -57,6 +57,8 @@ export default async function LeadDetailPage({
 
   const canEdit = permissions.has("leads.edit")
   const canConvert = canEdit && permissions.has("customers.create")
+  // External sync identifiers are operational plumbing, not general staff data.
+  const canViewIntegrations = permissions.has("settings.view")
   const name = customerDisplayName(lead)
 
   return (
@@ -173,17 +175,23 @@ export default async function LeadDetailPage({
                   Turn this lead into a customer record you can quote and rent
                   to.
                 </p>
-                <ConvertLeadButton action={convertLead.bind(null, id)} />
+                <ConvertLeadButton
+                  action={(choice) => convertLead(id, choice)}
+                />
               </CardContent>
             </Card>
           )}
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Attribution</CardTitle>
+              <CardTitle className="text-base">Marketing attribution</CardTitle>
             </CardHeader>
             <CardContent>
               <dl>
+                <DetailRow
+                  label="Source"
+                  value={formatEnumLabel(lead.lead_source)}
+                />
                 <DetailRow label="Campaign" value={lead.campaign} />
                 <DetailRow label="Medium" value={lead.medium} />
                 <DetailRow label="Content" value={lead.content} />
@@ -193,6 +201,39 @@ export default async function LeadDetailPage({
               </dl>
             </CardContent>
           </Card>
+
+          {canViewIntegrations && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">External IDs</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <dl>
+                  <DetailRow label="Zoho lead" value={lead.zoho_lead_id} />
+                  <DetailRow label="Meta lead" value={lead.meta_lead_id} />
+                  <DetailRow
+                    label="Sync status"
+                    value={formatEnumLabel(lead.sync_status)}
+                  />
+                  <DetailRow
+                    label="Last synced"
+                    value={
+                      lead.last_synced_at
+                        ? formatDateTime(lead.last_synced_at)
+                        : "Never"
+                    }
+                  />
+                  <DetailRow
+                    label="Last sync error"
+                    value={lead.last_sync_error}
+                  />
+                </dl>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Populated once Zoho and Meta syncing are enabled.
+                </p>
+              </CardContent>
+            </Card>
+          )}
         </div>
       </div>
     </>
