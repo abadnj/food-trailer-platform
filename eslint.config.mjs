@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Supabase CLI scratch space and generated database types.
+    "supabase/.temp/**",
+    "supabase/.branches/**",
+    "types/database.ts",
   ]),
 ]);
 
