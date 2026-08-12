@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next"
 
-import { createClient } from "@/lib/supabase/server"
+import { createPublicClient } from "@/lib/supabase/public"
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
 
@@ -29,7 +29,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }))
 
   try {
-    const supabase = await createClient()
+    const supabase = createPublicClient()
     const { data: trailers } = await supabase
       .from("trailers")
       .select("slug, rental_enabled, sale_enabled, updated_at")
