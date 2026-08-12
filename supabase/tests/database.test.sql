@@ -16,6 +16,8 @@ declare
   v_location_id uuid;
   v_ok boolean;
   v_count integer;
+  v_updated_before timestamptz;
+  v_updated_after timestamptz;
 begin
   select id into v_location_id from public.locations where code = 'MAIN';
 
@@ -165,6 +167,49 @@ begin
   end if;
 
   -- -------------------------------------------------------------------------
+  -- updated_at maintenance
+  -- -------------------------------------------------------------------------
+  -- Every table carrying updated_at must have a trigger keeping it current,
+  -- otherwise the column silently goes stale.
+  select count(*) into v_count
+  from information_schema.columns c
+  where c.table_schema = 'public'
+    and c.column_name = 'updated_at'
+    and not exists (
+      select 1
+      from pg_trigger tg
+      where tg.tgrelid = (quote_ident(c.table_schema) || '.' || quote_ident(c.table_name))::regclass
+        and not tg.tgisinternal
+        and tg.tgfoid = 'public.set_updated_at'::regproc
+    );
+  if v_count > 0 then
+    raise exception 'FAIL: % table(s) with updated_at lack the set_updated_at trigger', v_count;
+  end if;
+
+  -- The trigger must actually advance the timestamp on update.
+  select updated_at into v_updated_before from public.trailers where id = v_trailer_id;
+  update public.trailers set short_description = short_description where id = v_trailer_id;
+  select updated_at into v_updated_after from public.trailers where id = v_trailer_id;
+  if v_updated_after <= v_updated_before then
+    raise exception 'FAIL: updated_at did not advance on update (% -> %)',
+      v_updated_before, v_updated_after;
+  end if;
+
+  -- -------------------------------------------------------------------------
+  -- Storage
+  -- -------------------------------------------------------------------------
+  if not exists (select 1 from storage.buckets where id = 'trailer-images') then
+    raise exception 'FAIL: the trailer-images storage bucket is missing';
+  end if;
+
+  select count(*) into v_count
+  from pg_policies
+  where schemaname = 'storage' and tablename = 'objects';
+  if v_count < 4 then
+    raise exception 'FAIL: expected read + write storage policies, found %', v_count;
+  end if;
+
+  -- -------------------------------------------------------------------------
   -- RLS is enabled on every application table
   -- -------------------------------------------------------------------------
   select count(*) into v_count
@@ -173,6 +218,21 @@ begin
   where t.schemaname = 'public' and not c.relrowsecurity;
   if v_count > 0 then
     raise exception 'FAIL: % public table(s) do not have RLS enabled', v_count;
+  end if;
+
+  -- Every table with RLS on also needs at least one policy, or it is simply
+  -- unreachable rather than protected.
+  select count(*) into v_count
+  from pg_tables t
+  join pg_class c on c.relname = t.tablename and c.relnamespace = 'public'::regnamespace
+  where t.schemaname = 'public'
+    and c.relrowsecurity
+    and not exists (
+      select 1 from pg_policies p
+      where p.schemaname = 'public' and p.tablename = t.tablename
+    );
+  if v_count > 0 then
+    raise exception 'FAIL: % table(s) have RLS enabled but no policies', v_count;
   end if;
 
   raise notice 'All database tests passed.';
