@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { redirect } from "next/navigation"
 
 import { createClient } from "@/lib/supabase/server"
 import {
@@ -21,16 +22,20 @@ export default async function PortalHomePage() {
     data: { user },
   } = await supabase.auth.getUser()
 
+  // The layout gates this route too, but layouts and pages render in parallel,
+  // so the page cannot assume the layout's check has already run.
+  if (!user) redirect("/auth/login?redirect=/portal")
+
   const [{ data: profile }, { data: customer }] = await Promise.all([
     supabase
       .from("profiles")
       .select("first_name, last_name, email")
-      .eq("id", user!.id)
+      .eq("id", user.id)
       .maybeSingle(),
     supabase
       .from("customers")
       .select("id, first_name, last_name, company_name, email, phone, status")
-      .eq("auth_user_id", user!.id)
+      .eq("auth_user_id", user.id)
       .maybeSingle(),
   ])
 

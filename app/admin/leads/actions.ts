@@ -10,7 +10,11 @@ import {
   findDuplicateCustomers,
   type DuplicateMatch,
 } from "@/lib/customers/duplicates"
-import { leadSchema, type LeadInput } from "@/lib/validation/lead"
+import {
+  leadActivityTypeEnum,
+  leadSchema,
+  type LeadInput,
+} from "@/lib/validation/lead"
 import { customerDisplayName, formatEnumLabel } from "@/lib/utils/format"
 
 export interface LeadFormState {
@@ -141,9 +145,16 @@ export async function addLeadActivity(
 ): Promise<LeadFormState> {
   const { user } = await assertPermission("leads.edit")
 
-  const activityType = String(formData.get("activity_type") ?? "note")
-  const notes = String(formData.get("notes") ?? "").trim()
+  // Validate against the enum rather than casting a raw form value onto it, so
+  // a bad value produces a clear message instead of an opaque database error.
+  const parsedType = leadActivityTypeEnum.safeParse(
+    formData.get("activity_type") ?? "note"
+  )
+  if (!parsedType.success) {
+    return { error: "Choose a valid activity type." }
+  }
 
+  const notes = String(formData.get("notes") ?? "").trim()
   if (!notes) {
     return { error: "Enter a note before saving." }
   }
@@ -151,7 +162,7 @@ export async function addLeadActivity(
   const supabase = await createClient()
   const { error } = await supabase.from("lead_activities").insert({
     lead_id: leadId,
-    activity_type: activityType as never,
+    activity_type: parsedType.data,
     notes,
     created_by: user.id,
   })
@@ -202,25 +213,9 @@ export async function convertLead(
     return { error: "This lead has already been converted." }
   }
 
-  let customerId: string | null = null
-  let reused = false
-
-  if (choice?.mode === "link") {
-    // Confirm the chosen customer still exists before linking to it.
-    const { data: target } = await supabase
-      .from("customers")
-      .select("id")
-      .eq("id", choice.customerId)
-      .is("deleted_at", null)
-      .maybeSingle()
-
-    if (!target) {
-      return { error: "That customer no longer exists. Refresh and try again." }
-    }
-    customerId = target.id
-    reused = true
-  } else if (!choice) {
-    // First pass: surface likely matches rather than silently linking.
+  // Before writing anything, surface likely matches so the operator decides
+  // whether this lead is an existing customer rather than us guessing.
+  if (!choice) {
     const matches = await findDuplicateCustomers({
       email: lead.email,
       phone: lead.phone,
@@ -231,69 +226,40 @@ export async function convertLead(
     }
   }
 
-  if (!customerId) {
-    reused = false
-    const { data: created, error: createError } = await supabase
-      .from("customers")
-      .insert({
-        customer_type: lead.company_name ? "business" : "individual",
-        first_name: lead.first_name,
-        last_name: lead.last_name,
-        company_name: lead.company_name,
-        email: lead.email,
-        phone: lead.phone,
-        status: "active",
-        source: lead.lead_source,
-        lead_source: lead.lead_source,
-        created_by: user.id,
-        updated_by: user.id,
-      })
-      .select("id")
-      .single()
+  // The whole conversion — create-or-link, claim the lead, record the activity —
+  // happens inside one database transaction. That removes the partial state
+  // where a customer exists but the lead stayed unconverted, and the row lock
+  // serialises concurrent conversions of the same lead.
+  const { data: converted, error: rpcError } = await supabase
+    .rpc("convert_lead_to_customer", {
+      p_lead_id: leadId,
+      p_actor: user.id,
+      p_target_customer_id:
+        choice?.mode === "link" ? choice.customerId : undefined,
+    })
+    .single()
 
-    if (createError || !created) {
-      console.error("Lead conversion failed:", createError?.message)
-      return { error: "We couldn't create a customer from this lead." }
+  if (rpcError || !converted) {
+    console.error("Lead conversion failed:", rpcError?.message)
+
+    // Map the function's sentinels onto messages an operator can act on.
+    if (rpcError?.message?.includes("LEAD_ALREADY_CONVERTED")) {
+      return {
+        error:
+          "This lead was already converted. Refresh to see the linked customer.",
+      }
     }
-    customerId = created.id
+    if (rpcError?.message?.includes("TARGET_CUSTOMER_NOT_FOUND")) {
+      return { error: "That customer no longer exists. Refresh and try again." }
+    }
+    if (rpcError?.message?.includes("LEAD_NOT_FOUND")) {
+      return { error: "Lead not found." }
+    }
+    return { error: "We couldn't convert this lead. Please try again." }
   }
 
-  // Claim the lead with a compare-and-set: the update only applies while
-  // customer_id is still null, so two concurrent conversions can't both win.
-  // Whichever request loses gets zero rows back and stops here.
-  const { data: claimed, error: linkError } = await supabase
-    .from("leads")
-    .update({ customer_id: customerId, status: "converted" })
-    .eq("id", leadId)
-    .is("customer_id", null)
-    .select("id")
-
-  if (linkError) {
-    console.error("Lead link failed:", linkError.message)
-    return { error: "We couldn't link the lead. Please try again." }
-  }
-
-  if (!claimed || claimed.length === 0) {
-    // Someone else converted this lead first. If this request had already
-    // created a customer for it, remove that now-orphaned record rather than
-    // leaving a duplicate behind.
-    if (!reused && customerId) {
-      await supabase.from("customers").delete().eq("id", customerId)
-    }
-    return {
-      error:
-        "This lead was converted by someone else a moment ago. Refresh to see the linked customer.",
-    }
-  }
-
-  await supabase.from("lead_activities").insert({
-    lead_id: leadId,
-    activity_type: "status_change",
-    notes: reused
-      ? "Converted — linked to an existing customer."
-      : "Converted — new customer created.",
-    created_by: user.id,
-  })
+  const customerId = converted.customer_id
+  const reused = converted.reused_existing
 
   await auditLog({
     action: "lead.converted",

@@ -4,22 +4,17 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
 import { createClient } from "@/lib/supabase/server"
+import { safeRedirectPath } from "@/lib/auth/redirect"
 import {
   loginSchema,
   passwordResetRequestSchema,
+  passwordUpdateSchema,
   signupSchema,
 } from "@/lib/validation/auth"
 
 export interface AuthActionState {
   error?: string
   success?: string
-}
-
-function safeRedirectPath(raw: unknown): string | null {
-  if (typeof raw !== "string") return null
-  // Only allow same-origin absolute paths.
-  if (!raw.startsWith("/") || raw.startsWith("//")) return null
-  return raw
 }
 
 export async function login(
@@ -124,4 +119,47 @@ export async function requestPasswordReset(
   return {
     success: "If an account exists for that email, a reset link has been sent.",
   }
+}
+
+/**
+ * Completes a password reset. The recovery session created by /auth/callback is
+ * the authorization here — without it Supabase has no user to update, so this
+ * refuses rather than silently doing nothing.
+ */
+export async function updatePassword(
+  _prev: AuthActionState,
+  formData: FormData
+): Promise<AuthActionState> {
+  const parsed = passwordUpdateSchema.safeParse({
+    password: formData.get("password"),
+    confirmPassword: formData.get("confirmPassword"),
+  })
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." }
+  }
+
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) {
+    return {
+      error:
+        "Your reset link has expired. Request a new one from the sign-in page.",
+    }
+  }
+
+  const { error } = await supabase.auth.updateUser({
+    password: parsed.data.password,
+  })
+
+  if (error) {
+    console.error("Password update failed:", error.message)
+    return { error: "We couldn't update your password. Please try again." }
+  }
+
+  revalidatePath("/", "layout")
+  redirect("/")
 }

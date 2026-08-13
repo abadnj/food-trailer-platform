@@ -20,9 +20,12 @@ export interface PopularFeature {
 export async function getPopularFeatures(limit = 12): Promise<PopularFeature[]> {
   const supabase = await createClient()
 
+  // Count the assignments in the database rather than fetching every row and
+  // counting in JS — the homepage is the most-requested page and this query
+  // would otherwise grow with the whole fleet.
   const { data, error } = await supabase
     .from("trailer_features")
-    .select("id, name, category, trailer_feature_assignments(trailer_id)")
+    .select("id, name, category, trailer_feature_assignments(count)")
 
   if (error) {
     console.error("Popular features query failed:", error.message)
@@ -34,7 +37,10 @@ export async function getPopularFeatures(limit = 12): Promise<PopularFeature[]> 
       id: feature.id,
       name: feature.name,
       category: feature.category,
-      trailerCount: feature.trailer_feature_assignments?.length ?? 0,
+      // An embedded aggregate comes back as [{ count: n }].
+      trailerCount:
+        (feature.trailer_feature_assignments as unknown as { count: number }[])?.[0]
+          ?.count ?? 0,
     }))
     .filter((feature) => feature.trailerCount > 0)
     .sort(

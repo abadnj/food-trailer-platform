@@ -1,6 +1,7 @@
 import "server-only"
 
 import { createAdminClient } from "@/lib/supabase/admin"
+import type { Json } from "@/types/database"
 import { estimateRental } from "@/lib/pricing/server"
 import {
   createOrReuseLead,
@@ -34,10 +35,52 @@ export interface QuoteSubmissionResult {
  * Runs with the service role because anonymous visitors cannot write to
  * leads/quotes under RLS. All input has already been validated by the caller.
  */
+/**
+ * Confirms a trailer is genuinely offered to the public on the requested
+ * channel.
+ *
+ * This runs before anything is written because the caller is anonymous and the
+ * write uses the service role: without it, a hand-crafted request could attach
+ * a quote to retired, hidden or not-for-sale inventory. The thrown message is
+ * deliberately generic — it must not reveal whether an id exists.
+ */
+async function assertTrailerPubliclyOffered(
+  trailerId: string,
+  channel: "rental" | "sale"
+): Promise<void> {
+  const admin = createAdminClient()
+
+  const { data: trailer } = await admin
+    .from("trailers")
+    .select("id, website_visible, rental_enabled, sale_enabled, deleted_at")
+    .eq("id", trailerId)
+    .maybeSingle()
+
+  const offered =
+    trailer &&
+    trailer.deleted_at === null &&
+    trailer.website_visible &&
+    (channel === "rental" ? trailer.rental_enabled : trailer.sale_enabled)
+
+  if (!offered) {
+    throw new Error(
+      `Quote request rejected: trailer ${trailerId} is not publicly offered for ${channel}.`
+    )
+  }
+}
+
 export async function submitQuoteRequest(
   input: QuoteRequestInput
 ): Promise<QuoteSubmissionResult> {
   const admin = createAdminClient()
+
+  // Validate the referenced trailer before creating any lead or quote.
+  if (input.quote_type === "rental") {
+    await assertTrailerPubliclyOffered(input.trailer_id, "rental")
+  } else if (input.quote_type === "sale") {
+    await assertTrailerPubliclyOffered(input.trailer_id, "sale")
+  }
+
   const locationId = await getDefaultLocationId()
 
   const contact: IntakeContact = {
@@ -110,7 +153,7 @@ export async function submitQuoteRequest(
       total: totals.total,
       status: "requested",
       customer_message: message,
-      metadata: buildMetadata(input) as never,
+      metadata: buildMetadata(input),
     })
     .select("id, quote_number")
     .single()
@@ -274,7 +317,7 @@ function buildLeadMessage(input: QuoteRequestInput): string {
     .join("\n")
 }
 
-function buildMetadata(input: QuoteRequestInput): Record<string, unknown> {
+function buildMetadata(input: QuoteRequestInput): Json {
   switch (input.quote_type) {
     case "rental":
       return { delivery_preference: input.delivery_preference }

@@ -1,8 +1,10 @@
 import "server-only"
 
 import { createClient } from "@/lib/supabase/server"
+import { rentalWindowFromDates } from "./rental-window"
 
 export { rangesOverlap, type DateRange } from "./overlap"
+export { rentalWindowFromDates, type RentalWindow } from "./rental-window"
 
 /**
  * Server-side availability check backed by the database function so the
@@ -37,8 +39,6 @@ export async function isTrailerAvailableForDates(
   startDate: string,
   endDate: string
 ): Promise<boolean> {
-  const start = new Date(`${startDate}T00:00:00`)
-  // The trailer is occupied through the end of the return day.
-  const end = new Date(`${endDate}T23:59:59`)
+  const { start, end } = rentalWindowFromDates(startDate, endDate)
   return isTrailerAvailable(trailerId, start, end)
 }

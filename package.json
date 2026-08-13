@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "gen:types": "supabase gen types typescript --local > types/database.ts",
     "db:reset": "supabase db reset && npm run seed:images",
+    "db:test": "node scripts/db-test.mjs",
     "seed:images": "node scripts/seed-storage.mjs"
   },
   "dependencies": {

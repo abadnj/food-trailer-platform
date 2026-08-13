@@ -194,10 +194,12 @@ export default async function AdminDashboardPage() {
               </Button>
             )}
             {permissions.has("trailers.edit") && (
+              // Blocks belong to a specific trailer, so this lands on the fleet
+              // list where one is chosen; its Availability tab does the work.
               <Button variant="outline" size="sm" asChild>
-                <Link href="/admin/trailers?block=1">
+                <Link href="/admin/trailers">
                   <CalendarPlus className="mr-1 size-4" aria-hidden />
-                  Add availability block
+                  Block a trailer
                 </Link>
               </Button>
             )}

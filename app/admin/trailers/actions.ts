@@ -11,6 +11,7 @@ import { formatEnumLabel } from "@/lib/utils/format"
 import {
   availabilityBlockSchema,
   trailerSchema,
+  photoTypeEnum,
   trailerStatusEnum,
   type TrailerInput,
 } from "@/lib/validation/trailer"
@@ -409,6 +410,21 @@ export async function addPhotoRecord(
     return { error: "Upload a photo first." }
   }
 
+  // The path is a form value, so it cannot be trusted to point at the object
+  // that was just uploaded. Uploads always land under the trailer's own
+  // prefix; anything else would attach another trailer's file to this record.
+  if (!storagePath.startsWith(`${trailerId}/`) || storagePath.includes("..")) {
+    return { error: "That upload didn't complete correctly. Please try again." }
+  }
+
+  // Validate the enum rather than casting a raw form value onto the column.
+  const parsedPhotoType = photoTypeEnum.safeParse(
+    formData.get("photo_type") ?? "exterior"
+  )
+  if (!parsedPhotoType.success) {
+    return { error: "Choose a valid photo type." }
+  }
+
   const supabase = await createClient()
 
   const { count } = await supabase
@@ -421,7 +437,7 @@ export async function addPhotoRecord(
     storage_path: storagePath,
     alt_text: String(formData.get("alt_text") ?? "") || null,
     caption: String(formData.get("caption") ?? "") || null,
-    photo_type: (String(formData.get("photo_type") ?? "exterior")) as never,
+    photo_type: parsedPhotoType.data,
     sort_order: count ?? 0,
     is_primary: (count ?? 0) === 0,
   })
@@ -430,6 +446,13 @@ export async function addPhotoRecord(
     console.error("Photo record failed:", error.message)
     return { error: "We couldn't save that photo. Please try again." }
   }
+
+  await auditLog({
+    action: "trailer.photo_added",
+    entityType: "trailer",
+    entityId: trailerId,
+    newValues: { storage_path: storagePath, photo_type: parsedPhotoType.data },
+  })
 
   revalidatePath(`/admin/trailers/${trailerId}`)
   return { success: "Photo added." }
@@ -443,10 +466,13 @@ export async function setPrimaryPhoto(trailerId: string, photoId: string) {
     .from("trailer_photos")
     .update({ is_primary: false })
     .eq("trailer_id", trailerId)
+  // Scoped to the trailer as well as the photo: an id from another trailer
+  // would otherwise leave that trailer with two primary photos.
   await supabase
     .from("trailer_photos")
     .update({ is_primary: true })
     .eq("id", photoId)
+    .eq("trailer_id", trailerId)
 
   revalidatePath(`/admin/trailers/${trailerId}`)
 }
@@ -487,17 +513,48 @@ export async function deletePhoto(trailerId: string, photoId: string) {
   await assertPermission("trailers.edit")
 
   const supabase = await createClient()
+  // Scoped to the trailer so a mismatched id cannot delete another trailer's
+  // photo and then promote a new primary on the wrong record.
   const { data: photo } = await supabase
     .from("trailer_photos")
     .select("storage_path, is_primary")
     .eq("id", photoId)
+    .eq("trailer_id", trailerId)
     .maybeSingle()
 
-  await supabase.from("trailer_photos").delete().eq("id", photoId)
+  if (!photo) return
 
-  if (photo?.storage_path && !photo.storage_path.startsWith("seed/")) {
-    await supabase.storage.from("trailer-images").remove([photo.storage_path])
+  await supabase
+    .from("trailer_photos")
+    .delete()
+    .eq("id", photoId)
+    .eq("trailer_id", trailerId)
+
+  if (photo.storage_path && !photo.storage_path.startsWith("seed/")) {
+    // The row is gone either way; a failure here leaves an unreferenced object
+    // rather than a broken page, so it is logged instead of thrown.
+    const { error: removeError } = await supabase.storage
+      .from("trailer-images")
+      .remove([photo.storage_path])
+    if (removeError) {
+      console.error(
+        "Storage object left behind after photo delete:",
+        photo.storage_path,
+        removeError.message
+      )
+    }
   }
+
+  await auditLog({
+    action: "trailer.photo_deleted",
+    entityType: "trailer",
+    entityId: trailerId,
+    previousValues: {
+      photo_id: photoId,
+      storage_path: photo.storage_path,
+      was_primary: photo.is_primary,
+    },
+  })
 
   // Promote another photo to primary if we just removed the primary one.
   if (photo?.is_primary) {

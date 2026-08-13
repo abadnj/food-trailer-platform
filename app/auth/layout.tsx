@@ -10,7 +10,7 @@ export default function AuthLayout({
       <Link href="/" className="mb-8 text-xl font-bold tracking-tight">
         Lone Star Food Trailers
       </Link>
-      <div className="w-full max-w-sm">{children}</div>
+      <main className="w-full max-w-sm">{children}</main>
     </div>
   )
 }

@@ -15,6 +15,15 @@ export const trailerStatusEnum = z.enum([
   "retired",
 ])
 
+export const photoTypeEnum = z.enum([
+  "exterior",
+  "interior",
+  "equipment",
+  "detail",
+  "floor_plan",
+  "other",
+])
+
 const optionalNumber = z.preprocess(
   (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
   z.number().nonnegative().optional()

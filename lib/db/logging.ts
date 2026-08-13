@@ -2,8 +2,10 @@ import "server-only"
 
 import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import type { Json } from "@/types/database"
 
-type Json = Record<string, unknown> | null
+/** Shape the jsonb log columns accept, per the generated database types. */
+type JsonObject = { [key: string]: Json | undefined }
 
 /**
  * Writes an audit log entry as the current authenticated user.
@@ -13,8 +15,8 @@ export async function auditLog(entry: {
   action: string
   entityType: string
   entityId?: string | null
-  previousValues?: Json
-  newValues?: Json
+  previousValues?: JsonObject | null
+  newValues?: JsonObject | null
 }) {
   try {
     const supabase = await createClient()
@@ -27,8 +29,8 @@ export async function auditLog(entry: {
       action: entry.action,
       entity_type: entry.entityType,
       entity_id: entry.entityId ?? null,
-      previous_values: (entry.previousValues ?? null) as never,
-      new_values: (entry.newValues ?? null) as never,
+      previous_values: entry.previousValues ?? null,
+      new_values: entry.newValues ?? null,
     })
     if (error) console.error("audit_logs insert failed:", error.message)
   } catch (err) {
@@ -42,7 +44,7 @@ export async function activityLog(entry: {
   entityId: string
   activityType: string
   description: string
-  metadata?: Record<string, unknown>
+  metadata?: JsonObject
 }) {
   try {
     const supabase = await createClient()
@@ -56,7 +58,7 @@ export async function activityLog(entry: {
       activity_type: entry.activityType,
       description: entry.description,
       user_id: user?.id ?? null,
-      metadata: (entry.metadata ?? {}) as never,
+      metadata: entry.metadata ?? {},
     })
     if (error) console.error("activity_logs insert failed:", error.message)
   } catch (err) {
@@ -73,7 +75,7 @@ export async function systemActivityLog(entry: {
   entityId: string
   activityType: string
   description: string
-  metadata?: Record<string, unknown>
+  metadata?: JsonObject
 }) {
   try {
     const admin = createAdminClient()
@@ -83,7 +85,7 @@ export async function systemActivityLog(entry: {
       activity_type: entry.activityType,
       description: entry.description,
       user_id: null,
-      metadata: (entry.metadata ?? {}) as never,
+      metadata: entry.metadata ?? {},
     })
     if (error) console.error("activity_logs insert failed:", error.message)
   } catch (err) {

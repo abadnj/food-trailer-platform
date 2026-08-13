@@ -16,13 +16,34 @@ describe("parseCatalogFilters", () => {
 
   it("reads category, location and manufacturer", () => {
     const filters = parseCatalogFilters({
-      category: "cat-1",
-      location: "loc-1",
+      category: "b0000000-0000-0000-0000-000000000001",
+      location: "b0000000-0000-0000-0000-000000000002",
       manufacturer: "Cargo Craft",
     })
-    expect(filters.categoryId).toBe("cat-1")
-    expect(filters.locationId).toBe("loc-1")
+    expect(filters.categoryId).toBe("b0000000-0000-0000-0000-000000000001")
+    expect(filters.locationId).toBe("b0000000-0000-0000-0000-000000000002")
     expect(filters.manufacturer).toBe("Cargo Craft")
+  })
+
+  it("ignores a category or location that is not an id", () => {
+    // These filter uuid columns; passing a slug or junk through would reach
+    // Postgres as a type error and blank the catalogue.
+    for (const value of [
+      "food-trailer",
+      "not-a-uuid",
+      "1; drop table trailers",
+      "b0000000-0000-0000-0000-00000000000",
+      "",
+    ]) {
+      const filters = parseCatalogFilters({ category: value, location: value })
+      expect(filters.categoryId).toBeUndefined()
+      expect(filters.locationId).toBeUndefined()
+    }
+  })
+
+  it("accepts an id in either case", () => {
+    const upper = "B0000000-0000-0000-0000-00000000000A"
+    expect(parseCatalogFilters({ category: upper }).categoryId).toBe(upper)
   })
 
   it("parses numeric price and size bounds", () => {
@@ -79,7 +100,11 @@ describe("parseCatalogFilters", () => {
   })
 
   it("takes the first value when a param is repeated", () => {
-    expect(parseCatalogFilters({ category: ["a", "b"] }).categoryId).toBe("a")
+    const first = "b0000000-0000-0000-0000-000000000001"
+    const second = "b0000000-0000-0000-0000-000000000002"
+    expect(parseCatalogFilters({ category: [first, second] }).categoryId).toBe(
+      first
+    )
   })
 
   it("carries the requested date range through", () => {

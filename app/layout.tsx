@@ -25,6 +25,9 @@ export const metadata: Metadata = {
   },
   description:
     "Food trailer rentals, sales and custom manufacturing. Rent a fully equipped mobile kitchen, buy a trailer, or build your dream rig.",
+  // Every other page sets its own canonical; without this the home page — the
+  // one most likely to be reached with tracking parameters — has none.
+  alternates: { canonical: "/" },
   openGraph: {
     type: "website",
     siteName: "Lone Star Food Trailers",

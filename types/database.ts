@@ -1724,6 +1724,25 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      convert_lead_to_customer: {
+        Args: {
+          p_actor?: string
+          p_lead_id: string
+          p_target_customer_id?: string
+        }
+        Returns: {
+          customer_id: string
+          reused_existing: boolean
+        }[]
+      }
+      filter_available_trailers: {
+        Args: {
+          p_requested_end: string
+          p_requested_start: string
+          p_trailer_ids: string[]
+        }
+        Returns: string[]
+      }
       generate_quote_number: { Args: never; Returns: string }
       get_my_permissions: { Args: never; Returns: string[] }
       has_permission: { Args: { permission_code: string }; Returns: boolean }

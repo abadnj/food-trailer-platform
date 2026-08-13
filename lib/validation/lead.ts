@@ -49,8 +49,17 @@ export const leadSchema = z
     }
   )
 
+export const leadActivityTypeEnum = z.enum([
+  "call",
+  "sms",
+  "email",
+  "note",
+  "follow_up",
+  "status_change",
+])
+
 export const leadActivitySchema = z.object({
-  activity_type: z.enum(["call", "sms", "email", "note", "follow_up", "status_change"]),
+  activity_type: leadActivityTypeEnum,
   notes: z.string().trim().min(1, "Enter a note.").max(5000),
 })
 

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache"
 import { assertPermission } from "@/lib/auth/permissions"
 import { createClient } from "@/lib/supabase/server"
 import { auditLog } from "@/lib/db/logging"
+import type { Json } from "@/types/database"
 
 export interface SettingsActionState {
   error?: string
@@ -33,7 +34,7 @@ export async function updateSettings(
     return { error: "No settings found for this category." }
   }
 
-  const changes: { key: string; previous: unknown; next: unknown }[] = []
+  const changes: { key: string; previous: Json; next: Json }[] = []
 
   for (const setting of existing) {
     const raw = formData.get(setting.key)
@@ -44,7 +45,7 @@ export async function updateSettings(
 
     const { error } = await supabase
       .from("system_settings")
-      .update({ value: next as never })
+      .update({ value: next })
       .eq("id", setting.id)
 
     if (error) {
@@ -72,7 +73,7 @@ export async function updateSettings(
   }
 }
 
-function coerce(raw: string): unknown {
+function coerce(raw: string): Json {
   const trimmed = raw.trim()
   if (trimmed === "") return null
   if (trimmed === "true") return true

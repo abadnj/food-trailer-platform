@@ -102,7 +102,8 @@ npm run gen:types
 ## Testing and checks
 
 ```bash
-npm test         # Vitest — 92 tests
+npm test         # Vitest — 332 tests
+npm run db:test  # SQL constraint and function suite
 npm run typecheck
 npm run lint
 ```
@@ -122,9 +123,14 @@ The suite has two layers:
 Database constraint tests (run against a freshly reset local database):
 
 ```bash
-docker cp supabase/tests/database.test.sql supabase_db_food-trailer-platform:/tmp/dbtest.sql
-docker exec supabase_db_food-trailer-platform psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /tmp/dbtest.sql
+npm run db:test
 ```
+
+The suite is a single transactional psql script that raises on the first failed
+assertion and rolls back, so it is run directly rather than through
+`supabase test db` — that runner expects pgTAP output and reports a parse error
+on this format. The script uses a local `psql` if one is on PATH and otherwise
+falls back to the Supabase container, so Docker and the CLI are enough.
 
 These verify the availability function's overlap logic, the normalization
 functions and generated columns, unique/check constraints, quote-number
@@ -169,7 +175,7 @@ components/
   customers/ leads/ quotes/ forms/ shared/
 
 lib/
-  supabase/          Browser, server, middleware and service-role clients
+  supabase/          Browser, server, proxy and service-role clients
   auth/              Session helpers, permission checks, auth actions
   db/                Catalog queries, pagination, settings, audit logging
   pricing/           Rental pricing engine (pure) + server-side loader
@@ -200,9 +206,10 @@ supabase/
   website-visible catalog data and public settings. Anonymous quote and
   contact submissions run through vetted server actions using the service role
   after validation.
-- **Authorization is enforced server-side.** Middleware gates `/admin` and
-  `/portal` on authentication; layouts and server actions additionally check
-  specific permissions. Hidden UI is never the only defence.
+- **Authorization is enforced server-side.** `proxy.ts` (the Next.js 16 rename
+  of middleware) gates `/admin` and `/portal` on authentication; layouts, pages
+  and server actions additionally check specific permissions. Hidden UI is never
+  the only defence.
 
 ## Phase 2 readiness
 
@@ -240,6 +247,19 @@ Do not run `seed.sql` against production. Create the `trailer-images` storage
 bucket by migration (it already is) and verify RLS policies after the push.
 
 **Vercel** — import the repository and set the four environment variables from
-`.env.example` using your hosted Supabase values. Set `NEXT_PUBLIC_SITE_URL` to
-the production domain, and add that domain to Supabase Auth's redirect
-allowlist so email confirmation and password resets land correctly.
+`.env.example` using your hosted Supabase values.
+
+**Auth redirect allow-list (required).** Set `NEXT_PUBLIC_SITE_URL` to the
+production domain, then in Supabase Auth → URL Configuration set **Site URL** to
+that same domain and add `https://<your-domain>/**` to **Redirect URLs**.
+
+This is not optional polish. Auth treats the allow-list as exact-match and
+silently falls back to the Site URL when a requested redirect is not permitted —
+no error is raised and the email still sends. A mismatch therefore delivers
+password-reset links that land on the home page instead of
+`/auth/callback?next=/auth/update-password`, leaving the recipient signed in but
+unable to set a new password. The local equivalent lives in
+`supabase/config.toml` under `[auth]`.
+
+After deploying, verify by requesting a password reset and confirming the link
+in the email points at `/auth/callback`.
