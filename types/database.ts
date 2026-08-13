@@ -2417,6 +2417,7 @@ export type Database = {
           reservation_number: string
         }[]
       }
+      current_customer_id: { Args: never; Returns: string }
       document_expiry_state: {
         Args: { p_expiration_date: string; p_soon_days?: number }
         Returns: string
