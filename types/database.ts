@@ -218,6 +218,116 @@ export type Database = {
           },
         ]
       }
+      customer_documents: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          customer_id: string
+          deleted_at: string | null
+          document_type: Database["public"]["Enums"]["customer_document_type"]
+          expiration_date: string | null
+          file_size: number
+          id: string
+          issue_date: string | null
+          metadata: Json
+          mime_type: string
+          original_filename: string | null
+          rejection_reason: string | null
+          rental_id: string | null
+          replaced_document_id: string | null
+          reservation_id: string | null
+          status: Database["public"]["Enums"]["customer_document_status"]
+          storage_bucket: string
+          storage_path: string
+          updated_at: string
+          verification_status: Database["public"]["Enums"]["document_verification_status"]
+          verified_at: string | null
+          verified_by: string | null
+          version: number
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          customer_id: string
+          deleted_at?: string | null
+          document_type: Database["public"]["Enums"]["customer_document_type"]
+          expiration_date?: string | null
+          file_size: number
+          id?: string
+          issue_date?: string | null
+          metadata?: Json
+          mime_type: string
+          original_filename?: string | null
+          rejection_reason?: string | null
+          rental_id?: string | null
+          replaced_document_id?: string | null
+          reservation_id?: string | null
+          status?: Database["public"]["Enums"]["customer_document_status"]
+          storage_bucket?: string
+          storage_path: string
+          updated_at?: string
+          verification_status?: Database["public"]["Enums"]["document_verification_status"]
+          verified_at?: string | null
+          verified_by?: string | null
+          version?: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string
+          deleted_at?: string | null
+          document_type?: Database["public"]["Enums"]["customer_document_type"]
+          expiration_date?: string | null
+          file_size?: number
+          id?: string
+          issue_date?: string | null
+          metadata?: Json
+          mime_type?: string
+          original_filename?: string | null
+          rejection_reason?: string | null
+          rental_id?: string | null
+          replaced_document_id?: string | null
+          reservation_id?: string | null
+          status?: Database["public"]["Enums"]["customer_document_status"]
+          storage_bucket?: string
+          storage_path?: string
+          updated_at?: string
+          verification_status?: Database["public"]["Enums"]["document_verification_status"]
+          verified_at?: string | null
+          verified_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_documents_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_documents_rental_id_fkey"
+            columns: ["rental_id"]
+            isOneToOne: false
+            referencedRelation: "rentals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_documents_replaced_document_id_fkey"
+            columns: ["replaced_document_id"]
+            isOneToOne: false
+            referencedRelation: "customer_documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_documents_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "reservations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customers: {
         Row: {
           auth_user_id: string | null
@@ -1094,6 +1204,538 @@ export type Database = {
           },
         ]
       }
+      rental_items: {
+        Row: {
+          created_at: string
+          description: string
+          discount_amount: number
+          fee_type_id: string | null
+          id: string
+          item_type: Database["public"]["Enums"]["rental_item_type"]
+          metadata: Json
+          quantity: number
+          rental_id: string
+          sort_order: number
+          tax_amount: number
+          total: number
+          trailer_equipment_id: string | null
+          unit_price: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description: string
+          discount_amount?: number
+          fee_type_id?: string | null
+          id?: string
+          item_type: Database["public"]["Enums"]["rental_item_type"]
+          metadata?: Json
+          quantity?: number
+          rental_id: string
+          sort_order?: number
+          tax_amount?: number
+          total?: number
+          trailer_equipment_id?: string | null
+          unit_price?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          discount_amount?: number
+          fee_type_id?: string | null
+          id?: string
+          item_type?: Database["public"]["Enums"]["rental_item_type"]
+          metadata?: Json
+          quantity?: number
+          rental_id?: string
+          sort_order?: number
+          tax_amount?: number
+          total?: number
+          trailer_equipment_id?: string | null
+          unit_price?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rental_items_fee_type_id_fkey"
+            columns: ["fee_type_id"]
+            isOneToOne: false
+            referencedRelation: "fee_types"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rental_items_rental_id_fkey"
+            columns: ["rental_id"]
+            isOneToOne: false
+            referencedRelation: "rentals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rental_items_trailer_equipment_id_fkey"
+            columns: ["trailer_equipment_id"]
+            isOneToOne: false
+            referencedRelation: "trailer_equipment"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rental_status_history: {
+        Row: {
+          changed_by: string | null
+          created_at: string
+          id: string
+          metadata: Json
+          new_status: Database["public"]["Enums"]["rental_status"]
+          previous_status: Database["public"]["Enums"]["rental_status"] | null
+          reason: string | null
+          rental_id: string
+        }
+        Insert: {
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          metadata?: Json
+          new_status: Database["public"]["Enums"]["rental_status"]
+          previous_status?: Database["public"]["Enums"]["rental_status"] | null
+          reason?: string | null
+          rental_id: string
+        }
+        Update: {
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          metadata?: Json
+          new_status?: Database["public"]["Enums"]["rental_status"]
+          previous_status?: Database["public"]["Enums"]["rental_status"] | null
+          reason?: string | null
+          rental_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rental_status_history_rental_id_fkey"
+            columns: ["rental_id"]
+            isOneToOne: false
+            referencedRelation: "rentals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rental_transitions: {
+        Row: {
+          from_status: Database["public"]["Enums"]["rental_status"]
+          requires_reason: boolean
+          to_status: Database["public"]["Enums"]["rental_status"]
+        }
+        Insert: {
+          from_status: Database["public"]["Enums"]["rental_status"]
+          requires_reason?: boolean
+          to_status: Database["public"]["Enums"]["rental_status"]
+        }
+        Update: {
+          from_status?: Database["public"]["Enums"]["rental_status"]
+          requires_reason?: boolean
+          to_status?: Database["public"]["Enums"]["rental_status"]
+        }
+        Relationships: []
+      }
+      rentals: {
+        Row: {
+          actual_end_at: string | null
+          approval_status: Database["public"]["Enums"]["approval_status"]
+          balance_due: number
+          contract_status: Database["public"]["Enums"]["contract_status"]
+          created_at: string
+          created_by: string | null
+          currency: string
+          customer_id: string
+          customer_notes: string | null
+          deleted_at: string | null
+          delivery_address_id: string | null
+          delivery_miles: number | null
+          deposit_amount: number
+          deposit_status: Database["public"]["Enums"]["deposit_status"]
+          discounts_total: number
+          document_status: Database["public"]["Enums"]["document_bundle_status"]
+          fees_total: number
+          id: string
+          insurance_status: Database["public"]["Enums"]["document_bundle_status"]
+          internal_notes: string | null
+          location_id: string
+          odometer_in: number | null
+          odometer_out: number | null
+          outbound_inspection_status: Database["public"]["Enums"]["inspection_status"]
+          payment_status: Database["public"]["Enums"]["payment_status"]
+          pickup_location_id: string | null
+          pickup_or_delivery: Database["public"]["Enums"]["fulfillment_method"]
+          quote_id: string | null
+          rental_number: string
+          rental_type: Database["public"]["Enums"]["rental_type"]
+          reservation_id: string | null
+          return_inspection_status: Database["public"]["Enums"]["inspection_status"]
+          scheduled_end_at: string
+          start_at: string
+          status: Database["public"]["Enums"]["rental_status"]
+          subtotal: number
+          taxes_total: number
+          total_amount: number
+          trailer_id: string
+          updated_at: string
+          updated_by: string | null
+          zoho_creator_rental_id: string | null
+          zoho_deal_id: string | null
+        }
+        Insert: {
+          actual_end_at?: string | null
+          approval_status?: Database["public"]["Enums"]["approval_status"]
+          balance_due?: number
+          contract_status?: Database["public"]["Enums"]["contract_status"]
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          customer_id: string
+          customer_notes?: string | null
+          deleted_at?: string | null
+          delivery_address_id?: string | null
+          delivery_miles?: number | null
+          deposit_amount?: number
+          deposit_status?: Database["public"]["Enums"]["deposit_status"]
+          discounts_total?: number
+          document_status?: Database["public"]["Enums"]["document_bundle_status"]
+          fees_total?: number
+          id?: string
+          insurance_status?: Database["public"]["Enums"]["document_bundle_status"]
+          internal_notes?: string | null
+          location_id: string
+          odometer_in?: number | null
+          odometer_out?: number | null
+          outbound_inspection_status?: Database["public"]["Enums"]["inspection_status"]
+          payment_status?: Database["public"]["Enums"]["payment_status"]
+          pickup_location_id?: string | null
+          pickup_or_delivery?: Database["public"]["Enums"]["fulfillment_method"]
+          quote_id?: string | null
+          rental_number?: string
+          rental_type?: Database["public"]["Enums"]["rental_type"]
+          reservation_id?: string | null
+          return_inspection_status?: Database["public"]["Enums"]["inspection_status"]
+          scheduled_end_at: string
+          start_at: string
+          status?: Database["public"]["Enums"]["rental_status"]
+          subtotal?: number
+          taxes_total?: number
+          total_amount?: number
+          trailer_id: string
+          updated_at?: string
+          updated_by?: string | null
+          zoho_creator_rental_id?: string | null
+          zoho_deal_id?: string | null
+        }
+        Update: {
+          actual_end_at?: string | null
+          approval_status?: Database["public"]["Enums"]["approval_status"]
+          balance_due?: number
+          contract_status?: Database["public"]["Enums"]["contract_status"]
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          customer_id?: string
+          customer_notes?: string | null
+          deleted_at?: string | null
+          delivery_address_id?: string | null
+          delivery_miles?: number | null
+          deposit_amount?: number
+          deposit_status?: Database["public"]["Enums"]["deposit_status"]
+          discounts_total?: number
+          document_status?: Database["public"]["Enums"]["document_bundle_status"]
+          fees_total?: number
+          id?: string
+          insurance_status?: Database["public"]["Enums"]["document_bundle_status"]
+          internal_notes?: string | null
+          location_id?: string
+          odometer_in?: number | null
+          odometer_out?: number | null
+          outbound_inspection_status?: Database["public"]["Enums"]["inspection_status"]
+          payment_status?: Database["public"]["Enums"]["payment_status"]
+          pickup_location_id?: string | null
+          pickup_or_delivery?: Database["public"]["Enums"]["fulfillment_method"]
+          quote_id?: string | null
+          rental_number?: string
+          rental_type?: Database["public"]["Enums"]["rental_type"]
+          reservation_id?: string | null
+          return_inspection_status?: Database["public"]["Enums"]["inspection_status"]
+          scheduled_end_at?: string
+          start_at?: string
+          status?: Database["public"]["Enums"]["rental_status"]
+          subtotal?: number
+          taxes_total?: number
+          total_amount?: number
+          trailer_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          zoho_creator_rental_id?: string | null
+          zoho_deal_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rentals_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rentals_delivery_address_id_fkey"
+            columns: ["delivery_address_id"]
+            isOneToOne: false
+            referencedRelation: "customer_addresses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rentals_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rentals_pickup_location_id_fkey"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rentals_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "quotes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rentals_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: true
+            referencedRelation: "reservations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rentals_trailer_id_fkey"
+            columns: ["trailer_id"]
+            isOneToOne: false
+            referencedRelation: "trailers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      reservation_status_history: {
+        Row: {
+          changed_by: string | null
+          created_at: string
+          id: string
+          metadata: Json
+          new_status: Database["public"]["Enums"]["reservation_status"]
+          previous_status:
+            | Database["public"]["Enums"]["reservation_status"]
+            | null
+          reason: string | null
+          reservation_id: string
+        }
+        Insert: {
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          metadata?: Json
+          new_status: Database["public"]["Enums"]["reservation_status"]
+          previous_status?:
+            | Database["public"]["Enums"]["reservation_status"]
+            | null
+          reason?: string | null
+          reservation_id: string
+        }
+        Update: {
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          metadata?: Json
+          new_status?: Database["public"]["Enums"]["reservation_status"]
+          previous_status?:
+            | Database["public"]["Enums"]["reservation_status"]
+            | null
+          reason?: string | null
+          reservation_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reservation_status_history_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "reservations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      reservation_transitions: {
+        Row: {
+          from_status: Database["public"]["Enums"]["reservation_status"]
+          requires_reason: boolean
+          to_status: Database["public"]["Enums"]["reservation_status"]
+        }
+        Insert: {
+          from_status: Database["public"]["Enums"]["reservation_status"]
+          requires_reason?: boolean
+          to_status: Database["public"]["Enums"]["reservation_status"]
+        }
+        Update: {
+          from_status?: Database["public"]["Enums"]["reservation_status"]
+          requires_reason?: boolean
+          to_status?: Database["public"]["Enums"]["reservation_status"]
+        }
+        Relationships: []
+      }
+      reservations: {
+        Row: {
+          approval_status: Database["public"]["Enums"]["approval_status"]
+          completed_steps: string[]
+          created_at: string
+          created_by: string | null
+          currency: string
+          current_step: string | null
+          customer_id: string | null
+          customer_notes: string | null
+          deleted_at: string | null
+          delivery_address_id: string | null
+          delivery_miles: number | null
+          deposit_required: number
+          deposit_status: Database["public"]["Enums"]["deposit_status"]
+          discounts_total: number
+          end_at: string
+          estimated_subtotal: number
+          estimated_total: number
+          fees_total: number
+          hold_expires_at: string | null
+          id: string
+          internal_notes: string | null
+          location_id: string
+          pickup_or_delivery: Database["public"]["Enums"]["fulfillment_method"]
+          pricing_breakdown: Json
+          quote_id: string | null
+          reservation_number: string
+          reservation_status: Database["public"]["Enums"]["reservation_status"]
+          source: Database["public"]["Enums"]["reservation_source"]
+          start_at: string
+          taxes_total: number
+          trailer_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          approval_status?: Database["public"]["Enums"]["approval_status"]
+          completed_steps?: string[]
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          current_step?: string | null
+          customer_id?: string | null
+          customer_notes?: string | null
+          deleted_at?: string | null
+          delivery_address_id?: string | null
+          delivery_miles?: number | null
+          deposit_required?: number
+          deposit_status?: Database["public"]["Enums"]["deposit_status"]
+          discounts_total?: number
+          end_at: string
+          estimated_subtotal?: number
+          estimated_total?: number
+          fees_total?: number
+          hold_expires_at?: string | null
+          id?: string
+          internal_notes?: string | null
+          location_id: string
+          pickup_or_delivery?: Database["public"]["Enums"]["fulfillment_method"]
+          pricing_breakdown?: Json
+          quote_id?: string | null
+          reservation_number?: string
+          reservation_status?: Database["public"]["Enums"]["reservation_status"]
+          source?: Database["public"]["Enums"]["reservation_source"]
+          start_at: string
+          taxes_total?: number
+          trailer_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          approval_status?: Database["public"]["Enums"]["approval_status"]
+          completed_steps?: string[]
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          current_step?: string | null
+          customer_id?: string | null
+          customer_notes?: string | null
+          deleted_at?: string | null
+          delivery_address_id?: string | null
+          delivery_miles?: number | null
+          deposit_required?: number
+          deposit_status?: Database["public"]["Enums"]["deposit_status"]
+          discounts_total?: number
+          end_at?: string
+          estimated_subtotal?: number
+          estimated_total?: number
+          fees_total?: number
+          hold_expires_at?: string | null
+          id?: string
+          internal_notes?: string | null
+          location_id?: string
+          pickup_or_delivery?: Database["public"]["Enums"]["fulfillment_method"]
+          pricing_breakdown?: Json
+          quote_id?: string | null
+          reservation_number?: string
+          reservation_status?: Database["public"]["Enums"]["reservation_status"]
+          source?: Database["public"]["Enums"]["reservation_source"]
+          start_at?: string
+          taxes_total?: number
+          trailer_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reservations_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservations_delivery_address_id_fkey"
+            columns: ["delivery_address_id"]
+            isOneToOne: false
+            referencedRelation: "customer_addresses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservations_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservations_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "quotes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservations_trailer_id_fkey"
+            columns: ["trailer_id"]
+            isOneToOne: false
+            referencedRelation: "trailers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       role_permissions: {
         Row: {
           created_at: string
@@ -1724,6 +2366,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      booking_readiness: {
+        Args: {
+          p_approval_status: Database["public"]["Enums"]["approval_status"]
+          p_customer_id: string
+          p_deposit_status: Database["public"]["Enums"]["deposit_status"]
+          p_start_at?: string
+        }
+        Returns: Json
+      }
       convert_lead_to_customer: {
         Args: {
           p_actor?: string
@@ -1735,6 +2386,64 @@ export type Database = {
           reused_existing: boolean
         }[]
       }
+      convert_reservation_to_rental: {
+        Args: { p_actor?: string; p_reservation_id: string }
+        Returns: {
+          already_converted: boolean
+          rental_id: string
+          rental_number: string
+        }[]
+      }
+      create_reservation_hold: {
+        Args: {
+          p_actor?: string
+          p_customer_facing?: boolean
+          p_customer_id?: string
+          p_customer_notes?: string
+          p_delivery_address_id?: string
+          p_delivery_miles?: number
+          p_end_at: string
+          p_fulfillment?: Database["public"]["Enums"]["fulfillment_method"]
+          p_hold_minutes?: number
+          p_quote_id?: string
+          p_source?: Database["public"]["Enums"]["reservation_source"]
+          p_start_at: string
+          p_trailer_id: string
+        }
+        Returns: {
+          block_id: string
+          hold_expires_at: string
+          reservation_id: string
+          reservation_number: string
+        }[]
+      }
+      document_expiry_state: {
+        Args: { p_expiration_date: string; p_soon_days?: number }
+        Returns: string
+      }
+      document_readiness_state: {
+        Args: {
+          p_as_of?: string
+          p_customer_id: string
+          p_types: Database["public"]["Enums"]["customer_document_type"][]
+        }
+        Returns: string
+      }
+      expire_stale_reservations: { Args: never; Returns: number }
+      extend_rental: {
+        Args: {
+          p_actor?: string
+          p_extension_amount?: number
+          p_new_end_at: string
+          p_reason?: string
+          p_rental_id: string
+        }
+        Returns: {
+          new_end_at: string
+          previous_end_at: string
+          rental_id: string
+        }[]
+      }
       filter_available_trailers: {
         Args: {
           p_requested_end: string
@@ -1743,7 +2452,19 @@ export type Database = {
         }
         Returns: string[]
       }
+      find_booking_conflict: {
+        Args: {
+          p_end_at: string
+          p_ignore_rental_id?: string
+          p_ignore_reservation_id?: string
+          p_start_at: string
+          p_trailer_id: string
+        }
+        Returns: string
+      }
       generate_quote_number: { Args: never; Returns: string }
+      generate_rental_number: { Args: never; Returns: string }
+      generate_reservation_number: { Args: never; Returns: string }
       get_my_permissions: { Args: never; Returns: string[] }
       has_permission: { Args: { permission_code: string }; Returns: boolean }
       is_admin_user: { Args: never; Returns: boolean }
@@ -1757,9 +2478,32 @@ export type Database = {
       }
       normalize_email: { Args: { email: string }; Returns: string }
       normalize_phone: { Args: { phone: string }; Returns: string }
+      rental_occupies_trailer: {
+        Args: { p_status: Database["public"]["Enums"]["rental_status"] }
+        Returns: boolean
+      }
+      rental_transition_allowed: {
+        Args: {
+          p_from: Database["public"]["Enums"]["rental_status"]
+          p_to: Database["public"]["Enums"]["rental_status"]
+        }
+        Returns: boolean
+      }
+      reservation_occupies_trailer: {
+        Args: { p_status: Database["public"]["Enums"]["reservation_status"] }
+        Returns: boolean
+      }
+      reservation_transition_allowed: {
+        Args: {
+          p_from: Database["public"]["Enums"]["reservation_status"]
+          p_to: Database["public"]["Enums"]["reservation_status"]
+        }
+        Returns: boolean
+      }
       user_role_names: { Args: never; Returns: string[] }
     }
     Enums: {
+      approval_status: "not_required" | "pending" | "approved" | "rejected"
       availability_block_status: "active" | "cancelled" | "expired"
       availability_block_type:
         | "reservation"
@@ -1771,8 +2515,54 @@ export type Database = {
         | "internal_hold"
         | "owner_hold"
         | "unavailable"
+      contract_status:
+        | "not_required"
+        | "pending"
+        | "sent"
+        | "signed"
+        | "declined"
+        | "expired"
+      customer_document_status:
+        | "uploaded"
+        | "under_review"
+        | "approved"
+        | "rejected"
+        | "expired"
+        | "replaced"
+      customer_document_type:
+        | "drivers_license_front"
+        | "drivers_license_back"
+        | "insurance"
+        | "business_license"
+        | "identification"
+        | "additional_driver_license"
+        | "other"
       customer_status: "lead" | "active" | "inactive" | "blocked" | "archived"
       customer_type: "individual" | "business"
+      deposit_status:
+        | "not_required"
+        | "required"
+        | "pending"
+        | "authorized"
+        | "paid"
+        | "partially_refunded"
+        | "refunded"
+        | "forfeited"
+      document_bundle_status:
+        | "not_required"
+        | "missing"
+        | "pending_review"
+        | "approved"
+        | "rejected"
+        | "expired"
+      document_verification_status: "pending" | "approved" | "rejected"
+      fulfillment_method: "pickup" | "delivery"
+      inspection_status:
+        | "not_required"
+        | "pending"
+        | "passed"
+        | "failed"
+        | "skipped"
       integration_event_status:
         | "pending"
         | "processing"
@@ -1817,6 +2607,13 @@ export type Database = {
         | "converted"
         | "lost"
       lead_type: "rental" | "trailer_sale" | "custom_build" | "general"
+      payment_status:
+        | "not_required"
+        | "unpaid"
+        | "partially_paid"
+        | "paid"
+        | "refunded"
+        | "failed"
       pricing_adjustment_type: "fixed_amount" | "percentage" | "rate_override"
       pricing_rule_type:
         | "seasonal"
@@ -1836,6 +2633,53 @@ export type Database = {
         | "expired"
         | "converted"
       quote_type: "rental" | "sale" | "custom_build" | "general"
+      rental_item_type:
+        | "trailer_rental"
+        | "cleaning"
+        | "delivery"
+        | "mileage"
+        | "equipment"
+        | "generator"
+        | "setup"
+        | "pickup"
+        | "discount"
+        | "tax"
+        | "extension"
+        | "other"
+      rental_status:
+        | "pending"
+        | "approved"
+        | "confirmed"
+        | "ready_for_pickup"
+        | "ready_for_delivery"
+        | "active"
+        | "extension_requested"
+        | "overdue"
+        | "return_pending"
+        | "inspection_pending"
+        | "completed"
+        | "cancelled"
+        | "disputed"
+      rental_type: "standard" | "long_term" | "event" | "recurring" | "internal"
+      reservation_source:
+        | "website"
+        | "admin"
+        | "phone"
+        | "email"
+        | "walk_in"
+        | "repeat_customer"
+        | "other"
+      reservation_status:
+        | "draft"
+        | "temporary_hold"
+        | "awaiting_documents"
+        | "awaiting_contract"
+        | "awaiting_payment"
+        | "awaiting_approval"
+        | "confirmed"
+        | "expired"
+        | "cancelled"
+        | "converted"
       sync_status: "not_synced" | "pending" | "synced" | "error"
       trailer_status:
         | "available"
@@ -1980,6 +2824,7 @@ export const Constants = {
   },
   public: {
     Enums: {
+      approval_status: ["not_required", "pending", "approved", "rejected"],
       availability_block_status: ["active", "cancelled", "expired"],
       availability_block_type: [
         "reservation",
@@ -1992,8 +2837,60 @@ export const Constants = {
         "owner_hold",
         "unavailable",
       ],
+      contract_status: [
+        "not_required",
+        "pending",
+        "sent",
+        "signed",
+        "declined",
+        "expired",
+      ],
+      customer_document_status: [
+        "uploaded",
+        "under_review",
+        "approved",
+        "rejected",
+        "expired",
+        "replaced",
+      ],
+      customer_document_type: [
+        "drivers_license_front",
+        "drivers_license_back",
+        "insurance",
+        "business_license",
+        "identification",
+        "additional_driver_license",
+        "other",
+      ],
       customer_status: ["lead", "active", "inactive", "blocked", "archived"],
       customer_type: ["individual", "business"],
+      deposit_status: [
+        "not_required",
+        "required",
+        "pending",
+        "authorized",
+        "paid",
+        "partially_refunded",
+        "refunded",
+        "forfeited",
+      ],
+      document_bundle_status: [
+        "not_required",
+        "missing",
+        "pending_review",
+        "approved",
+        "rejected",
+        "expired",
+      ],
+      document_verification_status: ["pending", "approved", "rejected"],
+      fulfillment_method: ["pickup", "delivery"],
+      inspection_status: [
+        "not_required",
+        "pending",
+        "passed",
+        "failed",
+        "skipped",
+      ],
       integration_event_status: [
         "pending",
         "processing",
@@ -2043,6 +2940,14 @@ export const Constants = {
         "lost",
       ],
       lead_type: ["rental", "trailer_sale", "custom_build", "general"],
+      payment_status: [
+        "not_required",
+        "unpaid",
+        "partially_paid",
+        "paid",
+        "refunded",
+        "failed",
+      ],
       pricing_adjustment_type: ["fixed_amount", "percentage", "rate_override"],
       pricing_rule_type: [
         "seasonal",
@@ -2064,6 +2969,57 @@ export const Constants = {
         "converted",
       ],
       quote_type: ["rental", "sale", "custom_build", "general"],
+      rental_item_type: [
+        "trailer_rental",
+        "cleaning",
+        "delivery",
+        "mileage",
+        "equipment",
+        "generator",
+        "setup",
+        "pickup",
+        "discount",
+        "tax",
+        "extension",
+        "other",
+      ],
+      rental_status: [
+        "pending",
+        "approved",
+        "confirmed",
+        "ready_for_pickup",
+        "ready_for_delivery",
+        "active",
+        "extension_requested",
+        "overdue",
+        "return_pending",
+        "inspection_pending",
+        "completed",
+        "cancelled",
+        "disputed",
+      ],
+      rental_type: ["standard", "long_term", "event", "recurring", "internal"],
+      reservation_source: [
+        "website",
+        "admin",
+        "phone",
+        "email",
+        "walk_in",
+        "repeat_customer",
+        "other",
+      ],
+      reservation_status: [
+        "draft",
+        "temporary_hold",
+        "awaiting_documents",
+        "awaiting_contract",
+        "awaiting_payment",
+        "awaiting_approval",
+        "confirmed",
+        "expired",
+        "cancelled",
+        "converted",
+      ],
       sync_status: ["not_synced", "pending", "synced", "error"],
       trailer_status: [
         "available",
