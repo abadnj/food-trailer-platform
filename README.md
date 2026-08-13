@@ -102,7 +102,7 @@ npm run gen:types
 ## Testing and checks
 
 ```bash
-npm test         # Vitest — 332 tests
+npm test         # Vitest — 444 tests
 npm run db:test  # SQL constraint and function suite
 npm run typecheck
 npm run lint
@@ -322,20 +322,34 @@ satisfy release, judged against the rental start date rather than today.
 
 ```bash
 npx vitest run tests/integration/reservation-engine.test.ts   # 52 tests
+npx vitest run tests/integration/phase2-permissions.test.ts   # 25 tests
+npx vitest run tests/integration/phase2-portal.test.ts        # 15 tests
 npx vitest run tests/delivery-pricing.test.ts                 # 20 tests
 ```
 
 The concurrency cases are release-critical and run as genuinely parallel HTTP
 requests, not statements serialised on one connection.
 
+### Phase 2 routes
+
+Customer reservation flow:  resumes wherever the customer left
+off, then , , , ,
+. Progress lives on the reservation row, so returning later or on
+another device continues from the right step.
+
+Customer portal:  plus , ,
+, , , , .
+
+Admin:  and  (both with detail pages),
+ review queue,  (month/week/day), and Phase 2
+metrics on .
+
 ### Phase 2 status
 
 Complete: schema, numbering, atomic holds, expiry, conversion, extension,
-readiness, state machine, RLS, storage policies, pricing.
-
-Not yet built: the public reservation UI, the customer portal screens, and the
-admin reservation/rental/calendar/document screens. Phase 2 is therefore **not**
-ready for its final audit yet.
+readiness, state machine, RLS, storage policies, pricing, the customer
+reservation flow, the customer portal, Rent Again, and the admin
+reservation/rental/document/calendar screens.
 
 ### Local vs hosted Supabase
 

@@ -292,7 +292,10 @@ export async function extendReservationHold(
     .safeParse({
       reservationId: formData.get("reservation_id"),
       minutes: formData.get("minutes"),
-      reason: formData.get("reason"),
+      // Coerced to a string first: an absent field arrives as null, which would
+      // fail the type check and surface Zod's internal wording instead of the
+      // message written for the operator.
+      reason: String(formData.get("reason") ?? ""),
     })
 
   if (!parsed.success) {
@@ -430,7 +433,9 @@ export async function requestDocumentReplacement(
     })
     .safeParse({
       documentId: formData.get("document_id"),
-      reason: formData.get("reason"),
+      // Same reason as extendReservationHold: null must become "" so the
+      // written message fires rather than Zod's type-mismatch wording.
+      reason: String(formData.get("reason") ?? ""),
     })
 
   if (!parsed.success) {
