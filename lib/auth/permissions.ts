@@ -21,6 +21,24 @@ export type PermissionCode =
   | "pricing.edit"
   | "settings.view"
   | "settings.edit"
+  // Phase 2: rental engine
+  | "reservations.view"
+  | "reservations.create"
+  | "reservations.edit"
+  | "reservations.approve"
+  | "reservations.cancel"
+  | "rentals.view"
+  | "rentals.create"
+  | "rentals.edit"
+  | "rentals.approve"
+  | "rentals.cancel"
+  | "rentals.extend"
+  | "documents.view"
+  | "documents.verify"
+  | "documents.reject"
+  | "deposits.view"
+  | "deposits.edit"
+  | "calendar.view"
 
 /**
  * Current user + their permission set, resolved once per request.
