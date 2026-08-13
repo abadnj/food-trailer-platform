@@ -1,9 +1,10 @@
 # Food Trailer Platform
 
 A rental, sales and custom-manufacturing platform for food trailers. This
-repository contains **Phase 1**: the application and database foundation —
-public website, trailer catalog, availability and pricing engines, quote
-intake, and an admin operations console.
+repository contains **Phase 1** (the application and database foundation: public
+website, trailer catalog, availability and pricing engines, quote intake, and an
+admin operations console) and **Phase 2** (the rental engine: reservations,
+rentals, customer documents, the booking calendar and the customer portal).
 
 Built with Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui and
 Supabase (PostgreSQL, Auth, Storage, Row Level Security).
@@ -343,6 +344,34 @@ Customer portal:  plus , ,
 Admin:  and  (both with detail pages),
  review queue,  (month/week/day), and Phase 2
 metrics on .
+
+### Phase 2 routes
+
+**Customer reservation flow.** `/reserve/[slug]` resumes wherever the customer
+left off, then `/reserve/[slug]/delivery`, `/customer`, `/documents`, `/review`
+and `/confirmation`. Progress lives on the reservation row (`current_step`,
+`completed_steps`), so returning later — or on another device — continues from
+the right step. An anonymous visitor's in-progress reservation is identified by an
+httpOnly cookie and re-checked server-side on every read; nothing is kept in
+localStorage.
+
+**Customer portal.** `/portal`, plus `/portal/reservations`,
+`/portal/reservations/[id]`, `/portal/rentals`, `/portal/rentals/[id]`,
+`/portal/documents`, `/portal/profile`, `/portal/addresses`. Ownership is applied
+as a query filter, so another customer's record is simply not found.
+
+**Admin.** `/admin/reservations` and `/admin/rentals` with detail pages,
+`/admin/documents` (review queue), `/admin/calendar` (month, week, day), and
+Phase 2 metrics plus quick actions on `/admin`.
+
+### Rent Again
+
+From a completed rental, the customer picks new dates and nothing else. The
+trailer, customer, delivery preference and any approved, unexpired documents are
+reused; the old dates, totals, status and reservation link are deliberately not
+copied, because they describe a rental that has finished. Availability and
+pricing are recomputed from scratch, and a taken window is reported as
+unavailability with alternatives rather than as an error.
 
 ### Phase 2 status
 
