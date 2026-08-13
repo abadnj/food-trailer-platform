@@ -63,6 +63,15 @@ export const ADMIN_NAV: { section: string; items: NavItem[] }[] = [
     ],
   },
   {
+    section: "Rental engine",
+    items: [
+      { name: "Calendar", href: "/admin/calendar", icon: CalendarRange, permission: "calendar.view" },
+      { name: "Reservations", href: "/admin/reservations", icon: ClipboardList, permission: "reservations.view" },
+      { name: "Rentals", href: "/admin/rentals", icon: KeyRound, permission: "rentals.view" },
+      { name: "Documents", href: "/admin/documents", icon: FileText, permission: "documents.view" },
+    ],
+  },
+  {
     section: "Operations",
     items: [
       { name: "Trailers", href: "/admin/trailers", icon: Truck, permission: "trailers.view" },
@@ -79,9 +88,6 @@ export const ADMIN_NAV: { section: string; items: NavItem[] }[] = [
   {
     section: "Rental engine · coming later",
     items: [
-      { name: "Calendar", href: "#", icon: CalendarRange, comingSoon: true },
-      { name: "Reservations", href: "#", icon: ClipboardList, comingSoon: true },
-      { name: "Rentals", href: "#", icon: KeyRound, comingSoon: true },
       { name: "Recurring Rentals", href: "#", icon: Repeat, comingSoon: true },
       { name: "Deliveries", href: "#", icon: Truck, comingSoon: true },
     ],
@@ -97,7 +103,6 @@ export const ADMIN_NAV: { section: string; items: NavItem[] }[] = [
   {
     section: "Money & paperwork · coming later",
     items: [
-      { name: "Documents", href: "#", icon: FileText, comingSoon: true },
       { name: "Contracts", href: "#", icon: FileSignature, comingSoon: true },
       { name: "Invoices", href: "#", icon: Receipt, comingSoon: true },
       { name: "Payments", href: "#", icon: CreditCard, comingSoon: true },
