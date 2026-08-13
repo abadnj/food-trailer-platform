@@ -202,6 +202,17 @@ begin
   -- commit or rollback.
   perform pg_advisory_xact_lock(hashtextextended(p_trailer_id::text, 0));
 
+  -- Release this trailer's lapsed holds first, inside the same transaction.
+  --
+  -- Availability treats a hold as free the instant hold_expires_at passes, but
+  -- the block it owns stays 'active' until a sweep runs. Without this call the
+  -- two disagree: the conflict check says free, then the exclusion constraint
+  -- rejects the new block — so an abandoned checkout would keep the trailer
+  -- locked until a sweep happened to run, and the customer would see an opaque
+  -- constraint error instead of getting the dates. Scoped to this trailer to
+  -- keep it cheap, and idempotent so concurrent attempts are harmless.
+  perform public.expire_stale_reservations(p_trailer_id);
+
   select * into v_trailer
   from public.trailers
   where id = p_trailer_id and deleted_at is null;
@@ -337,7 +348,9 @@ grant execute on function public.create_reservation_hold(
 -- predicate means a second run finds nothing left to do. No browser needs to be
 -- open, and a stale client cannot keep a trailer locked.
 -- ---------------------------------------------------------------------------
-create or replace function public.expire_stale_reservations()
+create or replace function public.expire_stale_reservations(
+  p_trailer_id uuid default null
+)
 returns integer
 language sql
 security definer
@@ -355,6 +368,7 @@ as $$
       and hold_expires_at is not null
       and hold_expires_at <= now()
       and deleted_at is null
+      and (p_trailer_id is null or trailer_id = p_trailer_id)
     returning id, reservation_number
   ),
   released as (
@@ -387,7 +401,7 @@ as $$
   select count(*)::integer from expired;
 $$;
 
-comment on function public.expire_stale_reservations() is
-  'Expires temporary holds past hold_expires_at and releases their availability blocks. Idempotent, and driven by database time so no client involvement is required.';
+comment on function public.expire_stale_reservations(uuid) is
+  'Expires temporary holds past hold_expires_at and releases their availability blocks. Pass a trailer id to scope the sweep. Idempotent, and driven by database time so no client involvement is required.';
 
-grant execute on function public.expire_stale_reservations() to service_role;
+grant execute on function public.expire_stale_reservations(uuid) to authenticated, service_role;
