@@ -14,6 +14,7 @@ import {
   checkAvailability,
   type AvailabilityCheckState,
 } from "@/app/(public)/rentals/[slug]/actions"
+import { ReserveButton } from "@/components/trailers/reserve-button"
 
 /**
  * Date-range availability check with an estimated price.
@@ -28,12 +29,18 @@ export function AvailabilityChecker({
   trailerSlug,
   minimumRentalDays,
   categoryHref,
+  canReserve = false,
 }: {
   trailerId: string
   trailerSlug: string
   minimumRentalDays: number
   /** Where "browse similar trailers" should lead. */
   categoryHref: string
+  /**
+   * Whether this trailer may be reserved at all. Decided by the server-rendered
+   * page from the trailer row; the reservation RPC re-checks it regardless.
+   */
+  canReserve?: boolean
 }) {
   const [state, formAction, pending] = useActionState<
     AvailabilityCheckState,
@@ -131,11 +138,22 @@ export function AvailabilityChecker({
                   </p>
                 </div>
 
-                <Button asChild className="w-full">
+                {/* Reserving holds the dates now; requesting a quote does not.
+                    Both remain available, since not every customer is ready to
+                    commit at this point. */}
+                {canReserve && (
+                  <ReserveButton
+                    trailerId={trailerId}
+                    startDate={result.startDate}
+                    endDate={result.endDate}
+                  />
+                )}
+
+                <Button asChild variant="outline" className="w-full">
                   <Link
                     href={`/quote?type=rental&trailer=${trailerId}&start=${result.startDate}&end=${result.endDate}`}
                   >
-                    Request This Trailer
+                    Request a Written Quote
                   </Link>
                 </Button>
               </div>

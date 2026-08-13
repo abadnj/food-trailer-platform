@@ -2430,7 +2430,10 @@ export type Database = {
         }
         Returns: string
       }
-      expire_stale_reservations: { Args: never; Returns: number }
+      expire_stale_reservations: {
+        Args: { p_trailer_id?: string }
+        Returns: number
+      }
       extend_rental: {
         Args: {
           p_actor?: string

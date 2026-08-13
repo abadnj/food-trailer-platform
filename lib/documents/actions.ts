@@ -9,41 +9,16 @@ import { createClient } from "@/lib/supabase/server"
 import { auditLog } from "@/lib/db/logging"
 import { resolveCustomerForUser } from "@/lib/reservations/actions"
 
-export const DOCUMENT_BUCKET = "customer-documents"
-
-/** Mirrors the bucket's own allow-list, so the two cannot drift apart. */
-const ALLOWED_MIME = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/heic",
-  "application/pdf",
-] as const
-
-const MAX_BYTES = 10 * 1024 * 1024
-
-const EXTENSION_FOR_MIME: Record<string, string[]> = {
-  "image/jpeg": ["jpg", "jpeg"],
-  "image/png": ["png"],
-  "image/webp": ["webp"],
-  "image/heic": ["heic"],
-  "application/pdf": ["pdf"],
-}
-
-export const documentTypeEnum = z.enum([
-  "drivers_license_front",
-  "drivers_license_back",
-  "insurance",
-  "business_license",
-  "identification",
-  "additional_driver_license",
-  "other",
-])
-
-export interface DocumentActionState {
-  error?: string
-  success?: string
-}
+import {
+  ALLOWED_DOCUMENT_MIME,
+  DOCUMENT_BUCKET,
+  EXTENSION_FOR_MIME,
+  MAX_DOCUMENT_BYTES,
+  MAX_DOCUMENT_MB,
+  documentTypeEnum,
+  labelForType,
+  type DocumentActionState,
+} from "@/lib/documents/shared"
 
 /**
  * Customer document upload.
@@ -80,11 +55,11 @@ export async function uploadCustomerDocument(
     return { error: "Choose a file to upload." }
   }
 
-  if (file.size > MAX_BYTES) {
-    return { error: "That file is larger than the 10 MB limit." }
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    return { error: `That file is larger than the ${MAX_DOCUMENT_MB} MB limit.` }
   }
 
-  if (!ALLOWED_MIME.includes(file.type as (typeof ALLOWED_MIME)[number])) {
+  if (!ALLOWED_DOCUMENT_MIME.includes(file.type as (typeof ALLOWED_DOCUMENT_MIME)[number])) {
     return {
       error: "This document format is not supported. Upload a JPG, PNG, WEBP, HEIC or PDF.",
     }
@@ -332,21 +307,3 @@ export async function reviewCustomerDocument(
   return { success: approved ? "Document approved." : "Document rejected." }
 }
 
-export function labelForType(type: string): string {
-  switch (type) {
-    case "drivers_license_front":
-      return "Driver's licence (front)"
-    case "drivers_license_back":
-      return "Driver's licence (back)"
-    case "insurance":
-      return "Insurance certificate"
-    case "business_license":
-      return "Business licence"
-    case "identification":
-      return "Identification"
-    case "additional_driver_license":
-      return "Additional driver's licence"
-    default:
-      return "Document"
-  }
-}

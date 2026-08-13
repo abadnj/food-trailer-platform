@@ -382,6 +382,210 @@ export async function resolveCustomerForUser(
   return created.id
 }
 
+const customerDetailsSchema = z.object({
+  firstName: z.string().trim().min(1, "Enter your first name.").max(100),
+  lastName: z.string().trim().min(1, "Enter your last name.").max(100),
+  companyName: z.string().trim().max(200).optional(),
+  email: z.email("Enter a valid email address."),
+  phone: z.string().trim().min(7, "Enter a contact phone number.").max(40),
+  preferredContactMethod: z.enum(["email", "phone", "sms"]).optional(),
+})
+
+/**
+ * Saves the customer's own contact details during the flow.
+ *
+ * Writes only the fields a customer legitimately owns. Internal notes, CRM
+ * identifiers, sync state and status are never touched here, so a crafted
+ * payload cannot reach them — they are simply not in the update.
+ */
+export async function updateReservationCustomer(
+  _prev: ReservationActionState,
+  formData: FormData
+): Promise<ReservationActionState> {
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) return { error: "Please sign in to continue." }
+
+  const reservation = await getAccessibleReservation()
+  if (!reservation) {
+    return { error: "We couldn't find your reservation. Please start again." }
+  }
+  if (holdHasExpired(reservation)) {
+    return {
+      error: "Your reservation hold expired. Please check availability again.",
+    }
+  }
+  if (!reservation.customer_id) {
+    return { error: "Please sign in before saving your details." }
+  }
+
+  const parsed = customerDetailsSchema.safeParse({
+    firstName: formData.get("first_name"),
+    lastName: formData.get("last_name"),
+    companyName: formData.get("company_name") ?? "",
+    email: formData.get("email"),
+    phone: formData.get("phone"),
+    preferredContactMethod:
+      String(formData.get("preferred_contact_method") ?? "") || undefined,
+  })
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check your details." }
+  }
+
+  const admin = createAdminClient()
+  const { error } = await admin
+    .from("customers")
+    .update({
+      first_name: parsed.data.firstName,
+      last_name: parsed.data.lastName,
+      company_name: parsed.data.companyName || null,
+      email: parsed.data.email,
+      phone: parsed.data.phone,
+      preferred_contact_method: parsed.data.preferredContactMethod ?? null,
+      // A business name implies a business customer; otherwise leave the type
+      // as-is rather than downgrading a record staff may have classified.
+      ...(parsed.data.companyName ? { customer_type: "business" as const } : {}),
+      updated_by: user.id,
+    })
+    .eq("id", reservation.customer_id)
+
+  if (error) {
+    console.error("Customer details update failed:", error.message)
+    return { error: "We couldn't save your details. Please try again." }
+  }
+
+  await admin
+    .from("reservations")
+    .update({
+      current_step: "documents",
+      completed_steps: mergeSteps(reservation.completed_steps, "customer"),
+    })
+    .eq("id", reservation.id)
+
+  revalidatePath("/reserve", "layout")
+  revalidatePath("/portal", "layout")
+  return { success: "Details saved.", reservationId: reservation.id }
+}
+
+/**
+ * Rent Again: a fresh reservation for a trailer the customer has rented before.
+ *
+ * Copies only what is still true — the trailer, the customer, their delivery
+ * preference. Dates, totals, status and the old reservation link are all
+ * deliberately not carried over: they described a rental that has finished.
+ * Availability and pricing are recomputed from scratch, and previously approved
+ * documents are reused only because they are checked for expiry at readiness
+ * time, not because they were once accepted.
+ */
+export async function startRentAgain(
+  _prev: ReservationActionState,
+  formData: FormData
+): Promise<ReservationActionState> {
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) return { error: "Please sign in to rent again." }
+
+  const parsed = z
+    .object({
+      rentalId: z.guid("Choose a rental."),
+      startDate: z.iso.date("Choose a start date."),
+      endDate: z.iso.date("Choose an end date."),
+    })
+    .safeParse({
+      rentalId: formData.get("rental_id"),
+      startDate: formData.get("start_date"),
+      endDate: formData.get("end_date"),
+    })
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check your dates." }
+  }
+
+  const admin = createAdminClient()
+  const customerId = await resolveCustomerForUser(user.id, user.email ?? null)
+  if (!customerId) {
+    return { error: "We couldn't find your account details." }
+  }
+
+  // Ownership check: the rental must belong to this customer, or a crafted id
+  // would let anyone seed a reservation from someone else's history.
+  const { data: rental } = await admin
+    .from("rentals")
+    .select(
+      "id, trailer_id, customer_id, pickup_or_delivery, delivery_address_id, delivery_miles, trailers(slug)"
+    )
+    .eq("id", parsed.data.rentalId)
+    .eq("customer_id", customerId)
+    .is("deleted_at", null)
+    .maybeSingle()
+
+  if (!rental) {
+    return { error: "We couldn't find that rental on your account." }
+  }
+
+  const { start, end } = rentalWindowFromDates(
+    parsed.data.startDate,
+    parsed.data.endDate
+  )
+
+  await admin.rpc("expire_stale_reservations", {
+    p_trailer_id: rental.trailer_id,
+  })
+
+  const { data, error } = await admin
+    .rpc("create_reservation_hold", {
+      p_trailer_id: rental.trailer_id,
+      p_start_at: start.toISOString(),
+      p_end_at: end.toISOString(),
+      p_customer_id: customerId,
+      p_fulfillment: rental.pickup_or_delivery,
+      p_delivery_address_id: rental.delivery_address_id ?? undefined,
+      p_delivery_miles: rental.delivery_miles ?? undefined,
+      p_actor: user.id,
+      p_customer_facing: true,
+      p_source: "repeat_customer",
+    })
+    .single()
+
+  if (error || !data) {
+    console.error("Rent again hold failed:", error?.message)
+    return { error: messageForConflict(error?.message) }
+  }
+
+  const pricing = await priceReservation({
+    trailerId: rental.trailer_id,
+    startAt: start,
+    endAt: end,
+    fulfillment: rental.pickup_or_delivery,
+    deliveryMiles: rental.delivery_miles,
+  })
+
+  if (pricing.ok) {
+    await applyReservationPricing(data.reservation_id, pricing.pricing)
+  }
+
+  await admin.from("activity_logs").insert({
+    entity_type: "reservation",
+    entity_id: data.reservation_id,
+    activity_type: "rent_again",
+    description: "Reservation started from a previous rental.",
+    user_id: user.id,
+    metadata: { previous_rental_id: rental.id },
+  })
+
+  await setReservationCookie(data.reservation_id)
+
+  const slug = (rental.trailers as { slug: string } | null)?.slug ?? ""
+  redirect(`/reserve/${slug}/delivery`)
+}
+
 /** Final step: move the hold into the workflow that leads to confirmation. */
 export async function submitReservation(): Promise<ReservationActionState> {
   const reservation = await getAccessibleReservation()
