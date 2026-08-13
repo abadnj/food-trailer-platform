@@ -63,7 +63,7 @@ export const RENTAL_DETAIL_SELECT = `
   *,
   trailers(id, name, slug, unit_number),
   customers(id, first_name, last_name, company_name, email, phone),
-  locations(id, name, address_line_1, city, state, postal_code),
+  locations!rentals_location_id_fkey(id, name, address_line_1, city, state, postal_code),
   customer_addresses(id, label, address_line_1, city, state, postal_code)
 ` as const
 

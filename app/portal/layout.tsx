@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server"
 import { getCompanyInfo } from "@/lib/db/settings"
 import { logout } from "@/lib/auth/actions"
 import { Button } from "@/components/ui/button"
+import { PortalNav } from "@/components/portal/portal-nav"
 
 export const metadata: Metadata = {
   title: { default: "Customer Portal", template: "%s | Portal" },
@@ -45,6 +46,7 @@ export default async function PortalLayout({
           </div>
         </div>
       </header>
+      <PortalNav />
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         {children}
       </main>
