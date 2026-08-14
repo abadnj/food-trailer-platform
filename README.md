@@ -103,7 +103,7 @@ npm run gen:types
 ## Testing and checks
 
 ```bash
-npm test         # Vitest — 444 tests
+npm test         # Vitest — 502 tests
 npm run db:test  # SQL constraint and function suite
 npm run typecheck
 npm run lint
@@ -212,12 +212,11 @@ supabase/
   and server actions additionally check specific permissions. Hidden UI is never
   the only defence.
 
-## Phase 2: the rental engine (in progress)
+## Phase 2: the rental engine
 
-Phase 2 adds reservations, rentals and customer documents on branch
-`phase-2-rental-engine`. The database engine and its server-side logic are
-complete; the customer and admin interfaces are not yet built (see the Phase 2
-status note at the end of this section).
+Phase 2 adds reservations, rentals and customer documents. The database engine,
+its server-side logic and the customer and admin interfaces are all complete and
+merged to `master` (tagged `phase-2-complete`).
 
 ### Reservation holds
 
@@ -326,24 +325,17 @@ npx vitest run tests/integration/reservation-engine.test.ts   # 52 tests
 npx vitest run tests/integration/phase2-permissions.test.ts   # 25 tests
 npx vitest run tests/integration/phase2-portal.test.ts        # 15 tests
 npx vitest run tests/delivery-pricing.test.ts                 # 20 tests
+npx vitest run tests/integration/phase2-audit.test.ts         # 58 tests
 ```
 
 The concurrency cases are release-critical and run as genuinely parallel HTTP
 requests, not statements serialised on one connection.
 
-### Phase 2 routes
-
-Customer reservation flow:  resumes wherever the customer left
-off, then , , , ,
-. Progress lives on the reservation row, so returning later or on
-another device continues from the right step.
-
-Customer portal:  plus , ,
-, , , , .
-
-Admin:  and  (both with detail pages),
- review queue,  (month/week/day), and Phase 2
-metrics on .
+`phase2-audit.test.ts` is the adversarial suite from the release audits. It pins
+the *intended* privilege surface — which tables and functions `anon` may touch,
+and that the history tables are append-only — rather than checking that specific
+known holes are closed, so a new table or function that arrives with permissive
+defaults fails the suite instead of passing unnoticed.
 
 ### Phase 2 routes
 
@@ -382,23 +374,46 @@ reservation/rental/document/calendar screens.
 
 ### Local vs hosted Supabase
 
-Phase 2 is developed against local Supabase only. A hosted project may be linked
-for later staging validation, but Phase 2 migrations have **not** been pushed to
-it. Never run `supabase db reset --linked`. To deploy later:
+Phase 2 was developed against local Supabase. All 24 migrations have since been
+pushed to the linked hosted project, so local and hosted are at the same schema
+version — confirm with:
+
+```bash
+npx supabase migration list --linked
+```
+
+Never run `supabase db reset --linked`: it would drop the hosted database. Review
+a pending deploy before applying it:
 
 ```bash
 npx supabase db push --dry-run
 ```
 
-## Phase 2 readiness (schema forward-compatibility)
+Hosted Supabase ships default privileges that local does not — the API roles are
+granted EXECUTE on every new function and full DML on every new table in
+`public`. `20260816000001_converge_anon_privileges.sql` states the intended
+privilege surface explicitly rather than subtracting from those defaults, so the
+same migration produces the same end state on either environment. Any future
+migration that adds a table or function should follow that pattern and be
+verified against hosted, not only local.
 
-The schema is designed so booking, payments and documents can be added without
-destructive changes:
+## Phase 3 readiness (schema forward-compatibility)
 
-- Customers, trailers and quotes all use stable UUID primary keys.
-- `trailer_availability_blocks` already carries `related_entity_type` /
-  `related_entity_id`, so future reservations and rentals can own blocks.
-- Quotes and quote items carry the totals structure a reservation needs.
+Booking and documents landed in Phase 2. The schema is designed so the remaining
+work — maintenance, inspections, inventory, recurring rentals, operational
+reporting and payments — can be added without destructive changes:
+
+- Customers, trailers, quotes, reservations and rentals all use stable UUID
+  primary keys.
+- `trailer_availability_blocks` carries `related_entity_type` /
+  `related_entity_id` and a `block_type` enum that already includes
+  `maintenance`, `inspection`, `cleaning` and `transportation`, so Phase 3 work
+  orders can own blocks without a schema change or a new overlap mechanism.
+- The GiST exclusion constraint that prevents double-booking is scoped to
+  `reservation` and `confirmed_rental` block types, so maintenance windows can
+  coexist with that guarantee rather than fighting it.
+- Quotes, quote items and rental items carry the totals structure a payment or
+  invoice record needs.
 - External integration ID columns (Zoho, Stripe, Meta, Quo) and the
   `integration_connections` / `integration_events` / `webhook_events` tables
   exist and are unused, ready for the sync layer.

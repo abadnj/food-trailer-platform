@@ -47,3 +47,6 @@ next-env.d.ts
 .env.local
 .env.local-supabase
 .env.hosted-supabase
+
+# Local agent/editor tooling config (dev-server launch profiles etc.)
+.claude/
