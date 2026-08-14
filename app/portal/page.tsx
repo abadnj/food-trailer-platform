@@ -1,107 +1,272 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { redirect } from "next/navigation"
+import { AlertTriangle, CalendarCheck, FileText, Truck } from "lucide-react"
 
-import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
+import { requirePortalCustomer } from "@/lib/db/portal"
 import {
-  customerDisplayName,
-  formatCurrency,
-  formatDate,
-  formatEnumLabel,
-} from "@/lib/utils/format"
+  ACTIVE_RENTAL_STATUSES,
+  IN_PROGRESS_RESERVATION_STATUSES,
+  loadCustomerDocuments,
+} from "@/lib/db/reservations"
+import { formatCurrency, formatDate, formatEnumLabel } from "@/lib/utils/format"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { StatusBadge } from "@/components/admin/status-badge"
 import { EmptyState } from "@/components/shared/empty-state"
+import { REQUIRED_DOCUMENTS } from "@/components/documents/document-requirements"
 
 export const metadata: Metadata = { title: "Your Account" }
 
-export default async function PortalHomePage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+export default async function PortalDashboardPage() {
+  const { customerId, email } = await requirePortalCustomer()
 
-  // The layout gates this route too, but layouts and pages render in parallel,
-  // so the page cannot assume the layout's check has already run.
-  if (!user) redirect("/auth/login?redirect=/portal")
+  if (!customerId) {
+    return (
+      <>
+        <PageIntro name={null} />
+        <EmptyState
+          title="Let's get you set up."
+          description="Once you request a trailer, your reservations, rentals and documents will all appear here."
+          action={
+            <Button asChild>
+              <Link href="/rentals">Browse rental trailers</Link>
+            </Button>
+          }
+        />
+      </>
+    )
+  }
 
-  const [{ data: profile }, { data: customer }] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("first_name, last_name, email")
-      .eq("id", user.id)
-      .maybeSingle(),
-    supabase
+  const admin = createAdminClient()
+
+  const [
+    { data: customer },
+    { data: reservations },
+    { data: rentals },
+    documents,
+  ] = await Promise.all([
+    admin
       .from("customers")
-      .select("id, first_name, last_name, company_name, email, phone, status")
-      .eq("auth_user_id", user.id)
+      .select("first_name, last_name, company_name")
+      .eq("id", customerId)
       .maybeSingle(),
+    admin
+      .from("reservations")
+      .select(
+        "id, reservation_number, reservation_status, start_at, end_at, estimated_total, hold_expires_at, approval_status, trailers(name, slug)"
+      )
+      .eq("customer_id", customerId)
+      .is("deleted_at", null)
+      .in("reservation_status", [
+        ...IN_PROGRESS_RESERVATION_STATUSES,
+        "confirmed",
+      ])
+      .order("start_at")
+      .limit(5),
+    admin
+      .from("rentals")
+      .select(
+        "id, rental_number, status, start_at, scheduled_end_at, total_amount, deposit_status, trailers(name, slug)"
+      )
+      .eq("customer_id", customerId)
+      .is("deleted_at", null)
+      .order("start_at", { ascending: false })
+      .limit(6),
+    loadCustomerDocuments(customerId),
   ])
 
-  const { data: quotes } = customer
-    ? await supabase
-        .from("quotes")
-        .select("id, quote_number, quote_type, status, total, created_at, trailers(name)")
-        .eq("customer_id", customer.id)
-        .order("created_at", { ascending: false })
-    : { data: null }
+  const today = new Date().toISOString().slice(0, 10)
 
-  const greetingName =
-    profile?.first_name || (customer ? customerDisplayName(customer) : "there")
+  const activeRental = (rentals ?? []).find((r) => r.status === "active")
+  const upcomingRentals = (rentals ?? []).filter(
+    (r) =>
+      ACTIVE_RENTAL_STATUSES.includes(
+        r.status as (typeof ACTIVE_RENTAL_STATUSES)[number]
+      ) &&
+      r.status !== "active" &&
+      r.start_at.slice(0, 10) >= today
+  )
+  const pastRentals = (rentals ?? []).filter(
+    (r) => r.status === "completed"
+  )
+
+  // Document alerts are derived from the documents themselves, so a licence that
+  // expired yesterday surfaces without anything needing to be recalculated.
+  const alerts: string[] = []
+  for (const requirement of REQUIRED_DOCUMENTS) {
+    const doc = documents.find(
+      (d) => d.document_type === requirement.type && d.status !== "replaced"
+    )
+    if (!doc) {
+      alerts.push(`${requirement.label} hasn't been uploaded yet.`)
+    } else if (doc.verification_status === "rejected") {
+      alerts.push(`${requirement.label} was rejected and needs replacing.`)
+    } else if (doc.expiration_date && doc.expiration_date < today) {
+      alerts.push(`${requirement.label} has expired.`)
+    }
+  }
+
+  const awaitingApproval = (reservations ?? []).filter(
+    (r) => r.reservation_status === "awaiting_approval"
+  ).length
+  const continuable = (reservations ?? []).find((r) =>
+    IN_PROGRESS_RESERVATION_STATUSES.includes(
+      r.reservation_status as (typeof IN_PROGRESS_RESERVATION_STATUSES)[number]
+    )
+  )
 
   return (
     <>
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold tracking-tight">
-          Welcome back, {greetingName}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Track your quotes and account details here.
-        </p>
+      <PageIntro
+        name={customer?.first_name ?? email}
+        company={customer?.company_name}
+      />
+
+      {alerts.length > 0 && (
+        <Alert variant="destructive" className="mb-6">
+          <AlertTriangle className="size-4" aria-hidden />
+          <AlertTitle>Action needed on your documents</AlertTitle>
+          <AlertDescription>
+            <div className="w-full space-y-2">
+              <ul className="list-disc space-y-1 pl-5">
+                {alerts.map((alert) => (
+                  <li key={alert}>{alert}</li>
+                ))}
+              </ul>
+              <Button size="sm" asChild>
+                <Link href="/portal/documents">Manage documents</Link>
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {awaitingApproval > 0 && (
+        <Alert className="mb-6">
+          <AlertTitle>
+            {awaitingApproval === 1
+              ? "A reservation is with our team"
+              : `${awaitingApproval} reservations are with our team`}
+          </AlertTitle>
+          <AlertDescription>
+            We&apos;re reviewing and will confirm shortly. Nothing further is
+            needed from you right now.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <div className="mb-6 flex flex-wrap gap-2">
+        {continuable && (
+          <Button asChild>
+            <Link
+              href={`/reserve/${continuable.trailers?.slug ?? ""}`}
+            >
+              Continue reservation
+            </Link>
+          </Button>
+        )}
+        {alerts.length > 0 && (
+          <Button variant={continuable ? "outline" : "default"} asChild>
+            <Link href="/portal/documents">Upload documents</Link>
+          </Button>
+        )}
+        {activeRental && (
+          <Button variant="outline" asChild>
+            <Link href={`/portal/rentals/${activeRental.id}`}>
+              View current rental
+            </Link>
+          </Button>
+        )}
+        <Button variant="outline" asChild>
+          <Link href="/rentals">Browse trailers</Link>
+        </Button>
+        {pastRentals.length > 0 && (
+          <Button variant="outline" asChild>
+            <Link href="/portal/rentals">Rent again</Link>
+          </Button>
+        )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
+      <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Your quotes</CardTitle>
+          <CardHeader className="flex-row items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Truck className="size-4" aria-hidden />
+              {activeRental ? "Current rental" : "Upcoming rentals"}
+            </CardTitle>
+            <Button variant="link" size="sm" className="px-0" asChild>
+              <Link href="/portal/rentals">All rentals</Link>
+            </Button>
           </CardHeader>
           <CardContent>
-            {quotes && quotes.length > 0 ? (
+            {activeRental ? (
+              <RentalRow rental={activeRental} />
+            ) : upcomingRentals.length > 0 ? (
               <ul className="divide-y">
-                {quotes.map((quote) => (
+                {upcomingRentals.map((rental) => (
+                  <li key={rental.id} className="py-2 first:pt-0 last:pb-0">
+                    <RentalRow rental={rental} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                title="No rentals booked yet."
+                description="Once a reservation is confirmed it becomes a rental and shows up here."
+              />
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex-row items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CalendarCheck className="size-4" aria-hidden />
+              Reservations
+            </CardTitle>
+            <Button variant="link" size="sm" className="px-0" asChild>
+              <Link href="/portal/reservations">All reservations</Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {(reservations ?? []).length > 0 ? (
+              <ul className="divide-y">
+                {reservations!.map((reservation) => (
                   <li
-                    key={quote.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                    key={reservation.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
                   >
                     <div className="min-w-0">
-                      <p className="font-medium">{quote.quote_number}</p>
+                      <Link
+                        href={`/portal/reservations/${reservation.id}`}
+                        className="font-medium hover:underline"
+                      >
+                        {reservation.reservation_number}
+                      </Link>
                       <p className="text-xs text-muted-foreground">
-                        {formatEnumLabel(quote.quote_type)}
-                        {quote.trailers?.name ? ` · ${quote.trailers.name}` : ""} ·{" "}
-                        {formatDate(quote.created_at)}
+                        {reservation.trailers?.name} ·{" "}
+                        {formatDate(reservation.start_at)} –{" "}
+                        {formatDate(reservation.end_at)}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
                       <span className="text-sm font-medium">
-                        {formatCurrency(Number(quote.total))}
+                        {formatCurrency(Number(reservation.estimated_total))}
                       </span>
-                      <StatusBadge status={quote.status} />
+                      <StatusBadge status={reservation.reservation_status} />
                     </div>
                   </li>
                 ))}
               </ul>
             ) : (
               <EmptyState
-                title="No quotes yet."
-                description={
-                  customer
-                    ? "Quotes we prepare for you will show up here."
-                    : "Once we link your account to a customer record, your quotes will appear here."
-                }
+                title="No reservations in progress."
+                description="Pick your dates on any trailer and we'll hold it while you finish."
                 action={
-                  <Button asChild>
-                    <Link href="/quote">Request a quote</Link>
+                  <Button size="sm" asChild>
+                    <Link href="/rentals">Find a trailer</Link>
                   </Button>
                 }
               />
@@ -109,54 +274,119 @@ export default async function PortalHomePage() {
           </CardContent>
         </Card>
 
-        <div className="grid content-start gap-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Your details</CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm">
-              <dl className="space-y-2">
-                <div>
-                  <dt className="text-muted-foreground">Name</dt>
-                  <dd className="font-medium">
-                    {[profile?.first_name, profile?.last_name]
-                      .filter(Boolean)
-                      .join(" ") || "—"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Email</dt>
-                  <dd className="font-medium">{profile?.email ?? user?.email}</dd>
-                </div>
-                {customer?.phone && (
-                  <div>
-                    <dt className="text-muted-foreground">Phone</dt>
-                    <dd className="font-medium">{customer.phone}</dd>
-                  </div>
-                )}
-              </dl>
-              <p className="mt-4 text-xs text-muted-foreground">
-                Need something changed? Contact us and we&apos;ll update your
-                account.
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Coming soon</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-1.5 text-sm text-muted-foreground">
-                <li>Rental history and upcoming bookings</li>
-                <li>Online booking and payments</li>
-                <li>Documents, contracts and insurance uploads</li>
-                <li>Rent again in one click</li>
-              </ul>
-            </CardContent>
-          </Card>
-        </div>
+        <Card className="lg:col-span-2">
+          <CardHeader className="flex-row items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <FileText className="size-4" aria-hidden />
+              Documents
+            </CardTitle>
+            <Button variant="link" size="sm" className="px-0" asChild>
+              <Link href="/portal/documents">Manage</Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <ul className="grid gap-2 sm:grid-cols-3">
+              {REQUIRED_DOCUMENTS.map((requirement) => {
+                const doc = documents.find(
+                  (d) =>
+                    d.document_type === requirement.type &&
+                    d.status !== "replaced"
+                )
+                return (
+                  <li
+                    key={requirement.type}
+                    className="rounded-md border px-3 py-2 text-sm"
+                  >
+                    <p className="font-medium">{requirement.label}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {!doc
+                        ? "Not uploaded"
+                        : doc.expiration_date && doc.expiration_date < today
+                          ? "Expired"
+                          : formatEnumLabel(doc.verification_status)}
+                    </p>
+                  </li>
+                )
+              })}
+            </ul>
+          </CardContent>
+        </Card>
       </div>
+
+      {pastRentals.length > 0 && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle className="text-base">Recent rental history</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {pastRentals.slice(0, 3).map((rental) => (
+                <li key={rental.id} className="py-2 first:pt-0 last:pb-0">
+                  <RentalRow rental={rental} />
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
     </>
+  )
+}
+
+function PageIntro({
+  name,
+  company,
+}: {
+  name: string | null
+  company?: string | null
+}) {
+  return (
+    <div className="mb-8">
+      <h1 className="text-2xl font-bold tracking-tight">
+        {name ? `Welcome back, ${name}` : "Your account"}
+      </h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {company
+          ? `${company} — reservations, rentals and documents in one place.`
+          : "Reservations, rentals and documents in one place."}
+      </p>
+    </div>
+  )
+}
+
+function RentalRow({
+  rental,
+}: {
+  rental: {
+    id: string
+    rental_number: string
+    status: string
+    start_at: string
+    scheduled_end_at: string
+    total_amount: number
+    trailers: { name: string } | null
+  }
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0">
+        <Link
+          href={`/portal/rentals/${rental.id}`}
+          className="font-medium hover:underline"
+        >
+          {rental.rental_number}
+        </Link>
+        <p className="text-xs text-muted-foreground">
+          {rental.trailers?.name} · {formatDate(rental.start_at)} –{" "}
+          {formatDate(rental.scheduled_end_at)}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-medium">
+          {formatCurrency(Number(rental.total_amount))}
+        </span>
+        <StatusBadge status={rental.status} />
+      </div>
+    </div>
   )
 }

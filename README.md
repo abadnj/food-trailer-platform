@@ -1,9 +1,10 @@
 # Food Trailer Platform
 
 A rental, sales and custom-manufacturing platform for food trailers. This
-repository contains **Phase 1**: the application and database foundation —
-public website, trailer catalog, availability and pricing engines, quote
-intake, and an admin operations console.
+repository contains **Phase 1** (the application and database foundation: public
+website, trailer catalog, availability and pricing engines, quote intake, and an
+admin operations console) and **Phase 2** (the rental engine: reservations,
+rentals, customer documents, the booking calendar and the customer portal).
 
 Built with Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui and
 Supabase (PostgreSQL, Auth, Storage, Row Level Security).
@@ -102,7 +103,7 @@ npm run gen:types
 ## Testing and checks
 
 ```bash
-npm test         # Vitest — 332 tests
+npm test         # Vitest — 444 tests
 npm run db:test  # SQL constraint and function suite
 npm run typecheck
 npm run lint
@@ -211,7 +212,185 @@ supabase/
   and server actions additionally check specific permissions. Hidden UI is never
   the only defence.
 
-## Phase 2 readiness
+## Phase 2: the rental engine (in progress)
+
+Phase 2 adds reservations, rentals and customer documents on branch
+`phase-2-rental-engine`. The database engine and its server-side logic are
+complete; the customer and admin interfaces are not yet built (see the Phase 2
+status note at the end of this section).
+
+### Reservation holds
+
+A hold is created by `create_reservation_hold`, which is atomic. It takes a
+per-trailer advisory lock *before* reading availability, releases that trailer's
+lapsed holds inside the same transaction, rejects any conflict, then writes the
+reservation, its availability block and its history together.
+
+The function accepts **no monetary argument**. Pricing is applied immediately
+afterwards by the server-side engine, so there is no parameter through which any
+caller — including one reaching PostgREST directly with a valid customer token —
+could propose a price.
+
+Hold duration comes from `system_settings.reservation_hold_minutes` (30 in
+baseline data), falling back to 15 minutes if the row is absent.
+
+### Double-booking protection
+
+Three independent mechanisms, because the explicit overlap check alone is the
+classic check-then-insert race:
+
+1. An exclusion constraint on booking-owned availability blocks — two active
+   reservation or rental blocks cannot overlap on a trailer, whichever code path
+   inserts them. Scoped to bookings, so operational blocks (maintenance,
+   cleaning, transportation) may still overlap each other legitimately.
+2. A per-trailer transaction advisory lock, which turns concurrent attempts into
+   a queue and lets the loser receive a clear message.
+3. An explicit check against live reservations, live rentals and every active
+   block type.
+
+### Hold expiration
+
+```bash
+# Expire lapsed holds and release their availability blocks.
+# Idempotent; a second run reports 0.
+psql -c "select public.expire_stale_reservations();"
+```
+
+Driven entirely by database time, so no browser needs to stay open. Reservation
+creation also sweeps the trailer it is about to book, which means an abandoned
+checkout cannot keep a trailer locked while waiting for a scheduled sweep. No
+production scheduler is configured yet; a Supabase scheduled function or cron
+entry calling `expire_stale_reservations()` is all that is required.
+
+### Rental duration pricing
+
+Deterministic, and documented here because "8 days" must not be ambiguous.
+`calculateBaseRate` fills the duration with the cheapest combination of monthly
+(30-day), weekly (7-day) and daily blocks, then applies a floor: the result can
+never exceed the straight daily total.
+
+- 3 days → 3 × daily
+- 8 days → 1 week + 1 day, unless 8 × daily is cheaper
+- 30 days → 1 month, unless the weekly/daily fill is cheaper
+
+Day count is **inclusive of both dates** (a Monday-to-Wednesday hire is 3 days).
+Internally, availability uses the half-open interval `[start_at, end_at)`, so a
+window ending exactly when another begins does not overlap. One overlap model is
+used everywhere: `a_start < b_end AND a_end > b_start`.
+
+### Delivery and mileage
+
+Pickup is free unless configured otherwise. Delivery charges a zone flat fee plus
+a per-mile amount, floored at the zone (or mileage-table) minimum. The zone's own
+per-mile rate wins over the general mileage table; mileage rates resolve by
+specificity — trailer category, then location, then global default — within their
+effective date window. `system_settings.delivery_round_trip` controls whether the
+return leg is billed.
+
+**Distance is an input, never invented.** Phase 2 has no geocoding integration,
+so miles come from a zone's configured band or an explicit staff entry. No road
+distance is fabricated.
+
+### Deposits
+
+Tracked separately from rental revenue via `deposit_status`
+(`not_required` → `required` → `pending` → `authorized`/`paid` →
+`refunded`/`partially_refunded`/`forfeited`). Stripe capture is deliberately not
+implemented; Phase 2 supports manual/offline handling, and every deposit status
+change is audited.
+
+### Customer documents
+
+Private bucket `customer-documents` (10 MB cap, images and PDF only, enforced by
+the bucket itself so calling the storage API directly cannot bypass it). There
+are **no public URLs** — reads go through 60-second signed URLs minted
+server-side after re-checking access.
+
+Paths are `customers/{customer_id}/documents/{document_id}/file.{ext}` — UUID
+segments only, because object paths surface in logs and browser history and must
+not carry a name, email address or licence number.
+
+Ownership is derived from the authenticated session, never from a form field, so
+a crafted request cannot write into another customer's folder. Uploads are
+validated on declared MIME type, actual file extension and size. Replacing a
+document supersedes the old row rather than overwriting it, keeping rejected and
+expired versions auditable.
+
+Expiry affects booking readiness: an approved-but-expired licence does not
+satisfy release, judged against the rental start date rather than today.
+
+### Phase 2 tests
+
+```bash
+npx vitest run tests/integration/reservation-engine.test.ts   # 52 tests
+npx vitest run tests/integration/phase2-permissions.test.ts   # 25 tests
+npx vitest run tests/integration/phase2-portal.test.ts        # 15 tests
+npx vitest run tests/delivery-pricing.test.ts                 # 20 tests
+```
+
+The concurrency cases are release-critical and run as genuinely parallel HTTP
+requests, not statements serialised on one connection.
+
+### Phase 2 routes
+
+Customer reservation flow:  resumes wherever the customer left
+off, then , , , ,
+. Progress lives on the reservation row, so returning later or on
+another device continues from the right step.
+
+Customer portal:  plus , ,
+, , , , .
+
+Admin:  and  (both with detail pages),
+ review queue,  (month/week/day), and Phase 2
+metrics on .
+
+### Phase 2 routes
+
+**Customer reservation flow.** `/reserve/[slug]` resumes wherever the customer
+left off, then `/reserve/[slug]/delivery`, `/customer`, `/documents`, `/review`
+and `/confirmation`. Progress lives on the reservation row (`current_step`,
+`completed_steps`), so returning later — or on another device — continues from
+the right step. An anonymous visitor's in-progress reservation is identified by an
+httpOnly cookie and re-checked server-side on every read; nothing is kept in
+localStorage.
+
+**Customer portal.** `/portal`, plus `/portal/reservations`,
+`/portal/reservations/[id]`, `/portal/rentals`, `/portal/rentals/[id]`,
+`/portal/documents`, `/portal/profile`, `/portal/addresses`. Ownership is applied
+as a query filter, so another customer's record is simply not found.
+
+**Admin.** `/admin/reservations` and `/admin/rentals` with detail pages,
+`/admin/documents` (review queue), `/admin/calendar` (month, week, day), and
+Phase 2 metrics plus quick actions on `/admin`.
+
+### Rent Again
+
+From a completed rental, the customer picks new dates and nothing else. The
+trailer, customer, delivery preference and any approved, unexpired documents are
+reused; the old dates, totals, status and reservation link are deliberately not
+copied, because they describe a rental that has finished. Availability and
+pricing are recomputed from scratch, and a taken window is reported as
+unavailability with alternatives rather than as an error.
+
+### Phase 2 status
+
+Complete: schema, numbering, atomic holds, expiry, conversion, extension,
+readiness, state machine, RLS, storage policies, pricing, the customer
+reservation flow, the customer portal, Rent Again, and the admin
+reservation/rental/document/calendar screens.
+
+### Local vs hosted Supabase
+
+Phase 2 is developed against local Supabase only. A hosted project may be linked
+for later staging validation, but Phase 2 migrations have **not** been pushed to
+it. Never run `supabase db reset --linked`. To deploy later:
+
+```bash
+npx supabase db push --dry-run
+```
+
+## Phase 2 readiness (schema forward-compatibility)
 
 The schema is designed so booking, payments and documents can be added without
 destructive changes:

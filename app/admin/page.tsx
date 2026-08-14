@@ -19,6 +19,12 @@ import {
 } from "@/lib/utils/format"
 import { Button } from "@/components/ui/button"
 import {
+  CalendarRange,
+  ClipboardList,
+  FileCheck,
+  KeyRound,
+} from "lucide-react"
+import {
   Card,
   CardContent,
   CardDescription,
@@ -52,6 +58,9 @@ export default async function AdminDashboardPage() {
   const canViewCustomers = permissions.has("customers.view")
   const canViewLeads = permissions.has("leads.view")
   const canViewQuotes = permissions.has("quotes.view")
+  const canViewReservations = permissions.has("reservations.view")
+  const canViewRentals = permissions.has("rentals.view")
+  const canViewDocuments = permissions.has("documents.view")
 
   const noCount = Promise.resolve({ count: null })
 
@@ -64,6 +73,13 @@ export default async function AdminDashboardPage() {
     newLeads,
     openQuotes,
     awaitingQuotes,
+    activeHolds,
+    awaitingApproval,
+    awaitingDocuments,
+    upcomingRentals,
+    activeRentals,
+    overdueRentals,
+    documentsToReview,
   ] = await Promise.all([
     canViewTrailers
       ? supabase.from("trailers").select("id", { count: "exact", head: true }).is("deleted_at", null)
@@ -109,6 +125,60 @@ export default async function AdminDashboardPage() {
           .from("quotes")
           .select("id", { count: "exact", head: true })
           .in("status", ["sent", "viewed"])
+      : noCount,
+    // Live holds: still holding a trailer and not yet lapsed, judged against
+    // server time rather than trusting the stored status alone.
+    canViewReservations
+      ? supabase
+          .from("reservations")
+          .select("id", { count: "exact", head: true })
+          .eq("reservation_status", "temporary_hold")
+          .gt("hold_expires_at", new Date().toISOString())
+          .is("deleted_at", null)
+      : noCount,
+    canViewReservations
+      ? supabase
+          .from("reservations")
+          .select("id", { count: "exact", head: true })
+          .eq("reservation_status", "awaiting_approval")
+          .is("deleted_at", null)
+      : noCount,
+    canViewReservations
+      ? supabase
+          .from("reservations")
+          .select("id", { count: "exact", head: true })
+          .eq("reservation_status", "awaiting_documents")
+          .is("deleted_at", null)
+      : noCount,
+    canViewRentals
+      ? supabase
+          .from("rentals")
+          .select("id", { count: "exact", head: true })
+          .in("status", ["approved", "confirmed", "ready_for_pickup", "ready_for_delivery"])
+          .gte("start_at", new Date().toISOString())
+          .is("deleted_at", null)
+      : noCount,
+    canViewRentals
+      ? supabase
+          .from("rentals")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "active")
+          .is("deleted_at", null)
+      : noCount,
+    canViewRentals
+      ? supabase
+          .from("rentals")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "overdue")
+          .is("deleted_at", null)
+      : noCount,
+    canViewDocuments
+      ? supabase
+          .from("customer_documents")
+          .select("id", { count: "exact", head: true })
+          .eq("verification_status", "pending")
+          .neq("status", "replaced")
+          .is("deleted_at", null)
       : noCount,
   ])
 
@@ -160,6 +230,13 @@ export default async function AdminDashboardPage() {
     { label: "New leads", value: newLeads.count, href: "/admin/leads?status=new", show: canViewLeads },
     { label: "Open quotes", value: openQuotes.count, href: "/admin/quotes", show: canViewQuotes },
     { label: "Awaiting customer", value: awaitingQuotes.count, href: "/admin/quotes?status=sent", show: canViewQuotes },
+    { label: "Active holds", value: activeHolds.count, href: "/admin/reservations?status=temporary_hold", show: canViewReservations },
+    { label: "Awaiting approval", value: awaitingApproval.count, href: "/admin/reservations?status=awaiting_approval", show: canViewReservations },
+    { label: "Awaiting documents", value: awaitingDocuments.count, href: "/admin/reservations?status=awaiting_documents", show: canViewReservations },
+    { label: "Upcoming rentals", value: upcomingRentals.count, href: "/admin/rentals?status=confirmed", show: canViewRentals },
+    { label: "Out with customers", value: activeRentals.count, href: "/admin/rentals?status=active", show: canViewRentals },
+    { label: "Overdue", value: overdueRentals.count, href: "/admin/rentals?status=overdue", show: canViewRentals },
+    { label: "Documents to review", value: documentsToReview.count, href: "/admin/documents", show: canViewDocuments },
   ].filter((metric) => metric.show)
 
   return (
@@ -200,6 +277,38 @@ export default async function AdminDashboardPage() {
                 <Link href="/admin/trailers">
                   <CalendarPlus className="mr-1 size-4" aria-hidden />
                   Block a trailer
+                </Link>
+              </Button>
+            )}
+            {canViewReservations && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/admin/reservations">
+                  <ClipboardList className="mr-1 size-4" aria-hidden />
+                  View reservations
+                </Link>
+              </Button>
+            )}
+            {canViewRentals && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/admin/rentals">
+                  <KeyRound className="mr-1 size-4" aria-hidden />
+                  View rentals
+                </Link>
+              </Button>
+            )}
+            {canViewDocuments && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/admin/documents">
+                  <FileCheck className="mr-1 size-4" aria-hidden />
+                  Review documents
+                </Link>
+              </Button>
+            )}
+            {permissions.has("calendar.view") && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/admin/calendar">
+                  <CalendarRange className="mr-1 size-4" aria-hidden />
+                  Open calendar
                 </Link>
               </Button>
             )}

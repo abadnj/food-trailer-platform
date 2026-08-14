@@ -307,6 +307,14 @@ export default async function RentalTrailerPage({
                     trailerSlug={trailer.slug}
                     minimumRentalDays={trailer.minimum_rental_days}
                     categoryHref={categoryHref}
+                    // Only offer to hold dates on inventory that is genuinely
+                    // rentable right now. The reservation RPC enforces the same
+                    // conditions, so this only avoids offering a doomed action.
+                    canReserve={
+                      trailer.rental_enabled &&
+                      trailer.website_visible &&
+                      trailer.status === "available"
+                    }
                   />
                 </div>
 
