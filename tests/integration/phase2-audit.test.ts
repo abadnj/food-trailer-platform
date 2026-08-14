@@ -1422,3 +1422,68 @@ describe("function security", () => {
     expect(data).toBeNull()
   })
 })
+
+// ---------------------------------------------------------------------------
+// Privilege surface stated, not inherited — the local/hosted drift guard
+// ---------------------------------------------------------------------------
+describe("anon holds exactly the documented public surface", () => {
+  // A hosted Supabase project's default privileges grant the API roles EXECUTE
+  // on every function and full DML on every table in public; local's do not.
+  // Earlier hardening migrations subtracted from whatever local happened to
+  // have, so hosted kept privileges local never had — anon had DML on 35 tables
+  // and EXECUTE on every engine function there. These assertions pin the
+  // intended end state, so they fail on whichever environment drifts.
+  const EXPECTED_TABLE_GRANTS = [
+    "delivery_zones:SELECT",
+    "locations:SELECT",
+    "system_settings:SELECT",
+    "trailer_categories:SELECT",
+    "trailer_equipment:SELECT",
+    "trailer_feature_assignments:SELECT",
+    "trailer_features:SELECT",
+    "trailer_photos:SELECT",
+    "trailers:SELECT",
+  ].join(", ")
+
+  const EXPECTED_FUNCTIONS = [
+    "current_customer_id",
+    "filter_available_trailers",
+    "has_permission",
+    "is_admin_user",
+    "is_trailer_available",
+    "normalize_email",
+    "normalize_phone",
+  ].join(", ")
+
+  it("has SELECT on exactly the nine catalogue tables and nothing more", async () => {
+    const grants = await sql(
+      "select coalesce(string_agg(distinct table_name || ':' || privilege_type, ', ' " +
+        "order by table_name || ':' || privilege_type), 'none') " +
+        "from information_schema.role_table_grants " +
+        "where grantee = 'anon' and table_schema = 'public'"
+    )
+    expect(grants).toBe(EXPECTED_TABLE_GRANTS)
+  })
+
+  it("can execute only the availability and policy-helper functions", async () => {
+    const fns = await sql(
+      "select coalesce(string_agg(p.proname, ', ' order by p.proname), 'none') " +
+        "from pg_proc p join pg_namespace n on n.oid = p.pronamespace " +
+        "left join pg_depend d on d.objid = p.oid and d.deptype = 'e' " +
+        "where n.nspname = 'public' and d.objid is null " +
+        "and exists (select 1 from unnest(p.proacl) a where a::text like 'anon=%')"
+    )
+    expect(fns).toBe(EXPECTED_FUNCTIONS)
+  })
+
+  it("leaves the append-only history tables writable by no API role", async () => {
+    const writes = await sql(
+      "select coalesce(string_agg(grantee || ':' || table_name || ':' || privilege_type, ', '), 'none') " +
+        "from information_schema.role_table_grants " +
+        "where grantee in ('anon','authenticated') and table_schema = 'public' " +
+        "and table_name in ('reservation_status_history','rental_status_history') " +
+        "and privilege_type in ('INSERT','UPDATE','DELETE')"
+    )
+    expect(writes).toBe("none")
+  })
+})
