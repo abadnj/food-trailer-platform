@@ -1,0 +1,7 @@
+* text=auto
+*.ts text eol=lf
+*.tsx text eol=lf
+*.mts text eol=lf
+*.sql text eol=lf
+*.md text eol=lf
+types/database.ts text eol=lf
